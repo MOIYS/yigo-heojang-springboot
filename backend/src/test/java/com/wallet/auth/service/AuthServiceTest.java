@@ -34,6 +34,7 @@ import com.wallet.auth.dto.TermAgreementRequest;
 import com.wallet.auth.dto.TokenResponse;
 import com.wallet.auth.jwt.JwtTokenProvider;
 import com.wallet.auth.mapper.TermAgreementMapper;
+import com.wallet.auth.support.RefreshTokenGenerator;
 import com.wallet.common.ErrorCode;
 import com.wallet.common.exception.BusinessException;
 import com.wallet.member.domain.Member;
@@ -43,6 +44,7 @@ class AuthServiceTest {
 
     private MemberMapper memberMapper;
     private JwtTokenProvider jwtTokenProvider;
+    private RefreshTokenGenerator refreshTokenGenerator;
     private PasswordEncoder passwordEncoder;
     private RefreshTokenService refreshTokenService;
     private AuthService authService;
@@ -53,6 +55,7 @@ class AuthServiceTest {
     void setUp() {
         memberMapper = mock(MemberMapper.class);
         jwtTokenProvider = mock(JwtTokenProvider.class);
+        refreshTokenGenerator = mock(RefreshTokenGenerator.class);
         passwordEncoder = new BCryptPasswordEncoder();
         refreshTokenService = mock(RefreshTokenService.class);
         termAgreementMapper = mock(TermAgreementMapper.class);
@@ -61,6 +64,7 @@ class AuthServiceTest {
         authService = new AuthService(
             memberMapper,
             jwtTokenProvider,
+            refreshTokenGenerator,
             passwordEncoder,
             refreshTokenService,
             termAgreementMapper,
@@ -88,7 +92,7 @@ class AuthServiceTest {
         when(jwtTokenProvider.createAccessToken(member))
             .thenReturn("access.token.value");
 
-        when(jwtTokenProvider.createRefreshToken(member.getMemberId()))
+        when(refreshTokenGenerator.generate())
             .thenReturn("refresh.token.value");
 
         when(jwtTokenProvider.getAccessTokenValidityInSeconds())
@@ -114,7 +118,7 @@ class AuthServiceTest {
 
         verify(memberMapper).findByEmail("user@example.com");
         verify(jwtTokenProvider).createAccessToken(member);
-        verify(jwtTokenProvider).createRefreshToken(member.getMemberId());
+        verify(refreshTokenGenerator).generate();
 
         verify(refreshTokenService).replace(
             eq(member.getMemberId()),
@@ -277,12 +281,6 @@ class AuthServiceTest {
             "ACTIVE"
         );
 
-        when(jwtTokenProvider.validateRefreshToken(refreshToken))
-            .thenReturn(true);
-
-        when(jwtTokenProvider.getMemberIdFromRefreshToken(refreshToken))
-            .thenReturn(memberId);
-
         when(refreshTokenService.findValidToken(refreshToken))
             .thenReturn(savedToken);
 
@@ -303,8 +301,6 @@ class AuthServiceTest {
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(1800L);
 
-        verify(jwtTokenProvider).validateRefreshToken(refreshToken);
-        verify(jwtTokenProvider).getMemberIdFromRefreshToken(refreshToken);
         verify(refreshTokenService).findValidToken(refreshToken);
         verify(memberMapper).findById(memberId);
         verify(jwtTokenProvider).createAccessToken(member);
@@ -330,8 +326,6 @@ class AuthServiceTest {
             "ACTIVE"
         );
 
-        when(jwtTokenProvider.validateRefreshToken(refreshToken)).thenReturn(true);
-        when(jwtTokenProvider.getMemberIdFromRefreshToken(refreshToken)).thenReturn(memberId);
         when(refreshTokenService.findValidToken(refreshToken)).thenReturn(savedToken);
         when(memberMapper.findById(memberId)).thenReturn(member);
         when(jwtTokenProvider.createAccessToken(member))
@@ -355,12 +349,6 @@ class AuthServiceTest {
     void reissueAccessToken_fail_whenTokenNotFoundInDatabase() {
         // given
         String refreshToken = "refresh.token.value";
-
-        when(jwtTokenProvider.validateRefreshToken(refreshToken))
-            .thenReturn(true);
-
-        when(jwtTokenProvider.getMemberIdFromRefreshToken(refreshToken))
-            .thenReturn(1L);
 
         when(refreshTokenService.findValidToken(refreshToken))
             .thenReturn(null);
@@ -389,16 +377,15 @@ class AuthServiceTest {
 
         // then
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
-        verify(jwtTokenProvider, never()).validateRefreshToken(any());
         verify(refreshTokenService, never()).findValidToken(any());
     }
 
     @Test
-    @DisplayName("토큰 재발급 실패 - 변조된 Refresh Token이면 DB를 조회하지 않는다")
-    void reissueAccessToken_fail_whenTokenIsInvalid() {
+    @DisplayName("토큰 재발급 실패 - 일부 변경된 Refresh Token이 DB에 없으면 거부한다")
+    void reissueAccessToken_fail_whenTokenIsModified() {
         // given
-        String refreshToken = "tampered.refresh.token";
-        when(jwtTokenProvider.validateRefreshToken(refreshToken)).thenReturn(false);
+        String refreshToken = "modified-opaque-token";
+        when(refreshTokenService.findValidToken(refreshToken)).thenReturn(null);
 
         // when
         BusinessException exception = assertThrows(
@@ -408,29 +395,7 @@ class AuthServiceTest {
 
         // then
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
-        verify(refreshTokenService, never()).findValidToken(any());
-    }
-
-    @Test
-    @DisplayName("토큰 재발급 실패 - JWT와 DB의 회원이 다르면 REFRESH_TOKEN_FAILED 예외가 발생한다")
-    void reissueAccessToken_fail_whenTokenMemberDoesNotMatchDatabase() {
-        // given
-        String refreshToken = "refresh.token.value";
-        RefreshToken savedToken = new RefreshToken();
-        ReflectionTestUtils.setField(savedToken, "memberId", 2L);
-
-        when(jwtTokenProvider.validateRefreshToken(refreshToken)).thenReturn(true);
-        when(jwtTokenProvider.getMemberIdFromRefreshToken(refreshToken)).thenReturn(1L);
-        when(refreshTokenService.findValidToken(refreshToken)).thenReturn(savedToken);
-
-        // when
-        BusinessException exception = assertThrows(
-            BusinessException.class,
-            () -> authService.reissueAccessToken(refreshToken)
-        );
-
-        // then
-        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
+        verify(refreshTokenService).findValidToken(refreshToken);
         verify(memberMapper, never()).findById(any());
         verify(jwtTokenProvider, never()).createAccessToken(any());
     }
@@ -441,14 +406,10 @@ class AuthServiceTest {
         // given
         String refreshToken = "refresh.token.value";
 
-        when(jwtTokenProvider.validateRefreshToken(refreshToken))
-            .thenReturn(true);
-
         // when
         authService.logout(refreshToken);
 
         // then
-        verify(jwtTokenProvider).validateRefreshToken(refreshToken);
         verify(refreshTokenService).revokeByToken(refreshToken);
     }
 
@@ -463,19 +424,16 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("로그아웃 - 유효하지 않은 Refresh Token이면 DB 폐기를 수행하지 않는다")
-    void logout_whenInvalidRefreshToken() {
+    @DisplayName("로그아웃 - 존재하지 않는 Refresh Token도 해시 기반 폐기를 시도한다")
+    void logout_whenRefreshTokenDoesNotExist() {
         // given
         String refreshToken = "invalid.refresh.token";
-
-        when(jwtTokenProvider.validateRefreshToken(refreshToken))
-            .thenReturn(false);
 
         // when
         authService.logout(refreshToken);
 
         // then
-        verify(refreshTokenService, never()).revokeByToken(any());
+        verify(refreshTokenService).revokeByToken(refreshToken);
     }
 
     @Test

@@ -39,7 +39,6 @@ env:
 
   # 실제 서명용 Secret이 아닌 테스트 실행마다 폐기되는 CI 전용 JWT 값이다.
   JWT_ACCESS_TOKEN_SECRET: ci-only-access-token-secret-at-least-32-bytes
-  JWT_REFRESH_TOKEN_SECRET: ci-only-refresh-token-secret-at-least-32-bytes
 
 jobs:
   # 이름을 바꾸지 말 것 — develop 보호 규칙이 이 이름을 필수 체크로 지정하고 있다.

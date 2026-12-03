@@ -36,9 +36,8 @@ Docker Compose는 `.env`에서 다음 값을 읽습니다.
 | `MYSQL_ROOT_PASSWORD` | MySQL root 비밀번호 |
 | `REDIS_PASSWORD` | Redis 비밀번호 |
 | `JWT_ACCESS_TOKEN_SECRET` | Access Token 서명 키 |
-| `JWT_REFRESH_TOKEN_SECRET` | Refresh Token 서명 키 |
 
-두 JWT Secret은 서로 다른 32바이트 이상의 값이어야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
+JWT Access Token Secret은 32바이트 이상의 값이어야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
 
 로컬 JAR에서는 DB·Redis 호스트로 `localhost`를 사용하고, Docker Compose에서는 각각 `mysql`, `redis`를 사용합니다.
 
@@ -47,11 +46,10 @@ Docker Compose는 `.env`에서 다음 값을 읽습니다.
 
 ### 로컬 실행
 
-로컬 MySQL과 Redis를 실행하고 두 JWT Secret을 현재 PowerShell 프로세스에 설정합니다.
+로컬 MySQL과 Redis를 실행하고 JWT Access Token Secret을 현재 PowerShell 프로세스에 설정합니다.
 
 ```powershell
 $env:JWT_ACCESS_TOKEN_SECRET = '<32바이트 이상의 로컬 Access Token Secret>'
-$env:JWT_REFRESH_TOKEN_SECRET = '<32바이트 이상의 별도 Refresh Token Secret>'
 .\mvnw.cmd clean package
 java -jar .\target\yigo-heojang-backend.jar
 ```

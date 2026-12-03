@@ -1,7 +1,7 @@
 # 로컬 통합 실행용: Spring Boot 실행 JAR + MySQL 8.0 + Redis + 챗봇(Python)
 # 선행: JAR를 먼저 빌드해야 한다  →  ./mvnw clean package
 #       (target/yigo-heojang-backend.jar 생성)
-# MYSQL_ROOT_PASSWORD, REDIS_PASSWORD와 두 JWT Secret은 같은 폴더의 .env에서 읽는다.
+# MYSQL_ROOT_PASSWORD, REDIS_PASSWORD와 JWT Access Token Secret은 같은 폴더의 .env에서 읽는다.
 # 공유 가능한 키 목록은 .env.example에 있으며 실제 .env는 커밋하지 않는다.
 #
 # 주의: docker로 실행할 땐 db.properties의 주소를 컨테이너 이름으로 바꾼 뒤 JAR를 다시 빌드한다
@@ -47,7 +47,6 @@ services:
       - '127.0.0.1:8080:8080'
     environment:
       JWT_ACCESS_TOKEN_SECRET: ${JWT_ACCESS_TOKEN_SECRET:?JWT_ACCESS_TOKEN_SECRET is required}
-      JWT_REFRESH_TOKEN_SECRET: ${JWT_REFRESH_TOKEN_SECRET:?JWT_REFRESH_TOKEN_SECRET is required}
     volumes:
       - ./target/yigo-heojang-backend.jar:/app/yigo-heojang-backend.jar:ro
 
