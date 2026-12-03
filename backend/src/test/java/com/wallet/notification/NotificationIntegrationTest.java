@@ -41,13 +41,13 @@ import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
 
 /**
- * Boot 전환 전에 알림의 실제 계층 간 계약을 고정한다.
+ * 현재 알림 요구사항의 실제 계층 간 계약을 통합 테스트로 검증한다.
  *
  * <p>실제 Spring MVC, 배치, MyBatis, MySQL과 Redis를 사용한다. 배치가 커밋된 뒤 실행하는
  * 캐시 후처리까지 관찰해야 하므로 테스트 트랜잭션 롤백 대신 고유 픽스처와 명시적 정리를 쓴다.</p>
  */
 @SpringBootTest(classes = WalletApplication.class)
-class NotificationCharacterizationIntegrationTest {
+class NotificationIntegrationTest {
     private static final String BENEFIT_LIMIT_JOB = "benefit-limit";
 
     @Autowired

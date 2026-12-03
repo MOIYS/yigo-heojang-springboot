@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 알림 특성 통합 테스트가 실제 MySQL에 독립적인 최소 데이터를 만들고 정리하는 픽스처다.
+ * 알림 통합 테스트가 실제 MySQL에 독립적인 최소 데이터를 만들고 정리하는 픽스처다.
  *
  * <p>캐시 후처리는 DB 커밋 뒤에 실행되므로 테스트 전체를 롤백 트랜잭션으로 감싸지 않는다.
  * 대신 매 시나리오마다 고유 식별자를 사용하고 FK 역순으로 데이터를 삭제한다.</p>
@@ -37,14 +37,14 @@ public final class NotificationIntegrationFixture {
 
         jdbc.update(
             "INSERT INTO member (email, password_hash, name, nickname, member_status) "
-                + "VALUES (?, 'x', '알림 특성 테스트', ?, 'ACTIVE')",
-            "notification-characterization-" + suffix + "@example.com",
+                + "VALUES (?, 'x', '알림 통합 테스트', ?, 'ACTIVE')",
+            "notification-integration-" + suffix + "@example.com",
             "알림IT" + scenarioNumber
         );
         long memberId = jdbc.queryForObject(
             "SELECT member_id FROM member WHERE email = ?",
             Long.class,
-            "notification-characterization-" + suffix + "@example.com"
+            "notification-integration-" + suffix + "@example.com"
         );
         memberIds.add(memberId);
 
@@ -60,7 +60,7 @@ public final class NotificationIntegrationFixture {
         );
         companyIds.add(companyId);
 
-        String cardName = "알림 특성 카드 " + suffix;
+        String cardName = "알림 통합 카드 " + suffix;
         jdbc.update(
             "INSERT INTO card (card_company_id, card_name, card_type, annual_fee, is_active) "
                 + "VALUES (?, ?, 'CREDIT', 0, 'Y')",

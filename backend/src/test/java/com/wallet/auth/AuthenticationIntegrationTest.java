@@ -29,16 +29,18 @@ import com.wallet.common.util.Sha256Hasher;
 import com.wallet.boot.WalletApplication;
 
 /**
- * Boot 전환 전에 레거시 인증 동작을 테스트로 고정한다.
+ * 현재 인증 요구사항을 통합 테스트로 검증한다.
  *
  * <p>실제 Spring MVC, Service, MyBatis와 MySQL을 사용하며 테스트 데이터는
- * 각 테스트의 트랜잭션이 끝날 때 롤백한다. Refresh Token 비회전과 재사용은
- * 현재 동작을 기록하기 위한 것으로, RTR 도입 시 의도적으로 변경될 대상이다.</p>
+ * 각 테스트의 트랜잭션이 끝날 때 롤백한다.</p>
+ *
+ * <p>현재 요구사항인 Refresh Token 비회전과 재사용 허용은 후속 RTR 구현에서
+ * 의도적으로 변경될 예정이다.</p>
  */
 @SpringBootTest(classes = WalletApplication.class)
 @Transactional
-class AuthenticationCharacterizationIntegrationTest {
-    private static final String EMAIL = "legacy-auth@example.com";
+class AuthenticationIntegrationTest {
+    private static final String EMAIL = "integration-auth@example.com";
     private static final String PASSWORD = "password123!";
     private static final String REFRESH_TOKEN_COOKIE = "refreshToken";
 
@@ -64,8 +66,8 @@ class AuthenticationCharacterizationIntegrationTest {
                 + "VALUES (?, ?, ?, ?, 'ACTIVE')",
             EMAIL,
             passwordHash,
-            "레거시 인증 사용자",
-            "legacy-auth"
+            "인증 통합 테스트 사용자",
+            "integration-auth"
         );
         memberId = jdbc.queryForObject(
             "SELECT member_id FROM member WHERE email = ?",
@@ -103,8 +105,9 @@ class AuthenticationCharacterizationIntegrationTest {
 
     @Test
     @DisplayName("토큰 재발급 - Access Token만 변경하고 동일 Refresh Token의 재사용을 허용한다")
-    void reissue_legacy_changesOnlyAccessTokenAndAllowsRefreshTokenReuse() throws Exception {
+    void reissue_changesOnlyAccessTokenAndAllowsRefreshTokenReuse() throws Exception {
         // given
+        // 후속 RTR 구현 전 현재 요구사항: Refresh Token은 회전하지 않으며 재사용할 수 있다.
         LoginSession session = login();
         waitUntilNextJwtSecond();
 
