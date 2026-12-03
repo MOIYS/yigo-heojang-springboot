@@ -18,20 +18,14 @@ import com.wallet.member.domain.Member;
 @Component
 public class JwtTokenProvider {
     private static final String ACCESS_TOKEN_SECRET_PROPERTY = "JWT_ACCESS_TOKEN_SECRET";
-    private static final String REFRESH_TOKEN_SECRET_PROPERTY = "JWT_REFRESH_TOKEN_SECRET";
 
     private final SecretKey accessSigningKey;
-    private final SecretKey refreshSigningKey;
 
     private final long accessTokenValidityInSeconds = 60L * 10L;  // 10분
     private final long refreshTokenValidityInSeconds = 60L * 60L * 12L; // 12시간
 
-    public JwtTokenProvider(
-        @Value("${JWT_ACCESS_TOKEN_SECRET}") String accessTokenSecret,
-        @Value("${JWT_REFRESH_TOKEN_SECRET}") String refreshTokenSecret
-    ) {
+    public JwtTokenProvider(@Value("${JWT_ACCESS_TOKEN_SECRET}") String accessTokenSecret) {
         this.accessSigningKey = createSigningKey(accessTokenSecret, ACCESS_TOKEN_SECRET_PROPERTY);
-        this.refreshSigningKey = createSigningKey(refreshTokenSecret, REFRESH_TOKEN_SECRET_PROPERTY);
     }
 
     private SecretKey createSigningKey(String secret, String propertyName) {
@@ -63,18 +57,6 @@ public class JwtTokenProvider {
             .compact();
     }
 
-    public String createRefreshToken(Long memberId) {
-        Date now = new Date();
-        Date expiry = new Date(now.getTime() + refreshTokenValidityInSeconds * 1000);
-
-        return Jwts.builder()
-            .setSubject(String.valueOf(memberId))
-            .setIssuedAt(now)
-            .setExpiration(expiry)
-            .signWith(refreshSigningKey)
-            .compact();
-    }
-
     // token이 유효한지 true/false만 필요한 곳에서 사용
     public boolean validateAccessToken(String token) {
         try {
@@ -100,18 +82,6 @@ public class JwtTokenProvider {
             .parseClaimsJws(token);
     }
 
-    public boolean validateRefreshToken(String token) {
-        try {
-            Jwts.parserBuilder()
-                .setSigningKey(refreshSigningKey)
-                .build()
-                .parseClaimsJws(token);
-            return true;
-        } catch (JwtException | IllegalArgumentException e) {
-            return false;
-        }
-    }
-
     public Long getMemberIdFromAccessToken(String token) {
         Claims claims = Jwts.parserBuilder()
             .setSigningKey(accessSigningKey)
@@ -119,15 +89,6 @@ public class JwtTokenProvider {
             .parseClaimsJws(token)
             .getBody();
 
-        return Long.valueOf(claims.getSubject());
-    }
-
-    public Long getMemberIdFromRefreshToken(String token) {
-        Claims claims = Jwts.parserBuilder()
-            .setSigningKey(refreshSigningKey)
-            .build()
-            .parseClaimsJws(token)
-            .getBody();
         return Long.valueOf(claims.getSubject());
     }
 

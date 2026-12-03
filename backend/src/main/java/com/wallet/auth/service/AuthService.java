@@ -24,6 +24,7 @@ import com.wallet.auth.dto.TermAgreementRequest;
 import com.wallet.auth.dto.TokenResponse;
 import com.wallet.auth.jwt.JwtTokenProvider;
 import com.wallet.auth.mapper.TermAgreementMapper;
+import com.wallet.auth.support.RefreshTokenGenerator;
 import com.wallet.common.ErrorCode;
 import com.wallet.common.exception.BusinessException;
 import com.wallet.member.domain.Member;
@@ -44,6 +45,7 @@ public class AuthService {
 
     private final MemberMapper memberMapper;
     private final JwtTokenProvider jwtTokenProvider;
+    private final RefreshTokenGenerator refreshTokenGenerator;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final TermAgreementMapper termAgreementMapper;
@@ -98,7 +100,7 @@ public class AuthService {
         validateLoginMember(request, member);
 
         String accessToken = jwtTokenProvider.createAccessToken(member);
-        String refreshToken = jwtTokenProvider.createRefreshToken(member.getMemberId());
+        String refreshToken = refreshTokenGenerator.generate();
 
         LocalDateTime refreshTokenExpiresAt = LocalDateTime.now()
             .plusSeconds(jwtTokenProvider.getRefreshTokenValidityInSeconds());
@@ -132,21 +134,13 @@ public class AuthService {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
         }
 
-        if (!jwtTokenProvider.validateRefreshToken(refreshToken)) {
-            throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
-        }
-
-        Long memberId = jwtTokenProvider.getMemberIdFromRefreshToken(refreshToken);
-
         RefreshToken savedToken = refreshTokenService.findValidToken(refreshToken);
 
         if (savedToken == null) {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
         }
 
-        if (!memberId.equals(savedToken.getMemberId())) {
-            throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
-        }
+        Long memberId = savedToken.getMemberId();
 
         Member member = memberMapper.findById(memberId);
 
@@ -168,10 +162,6 @@ public class AuthService {
     @Transactional
     public void logout(String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
-            return;
-        }
-
-        if (!jwtTokenProvider.validateRefreshToken(refreshToken)) {
             return;
         }
 

@@ -166,14 +166,14 @@ class AuthenticationCharacterizationIntegrationTest {
     }
 
     @Test
-    @DisplayName("토큰 재발급 실패 - 변조된 Refresh Token을 상태 코드와 오류 본문으로 거부한다")
-    void reissue_rejectsTamperedRefreshToken() throws Exception {
+    @DisplayName("토큰 재발급 실패 - 일부 변경된 opaque Refresh Token을 상태 코드와 오류 본문으로 거부한다")
+    void reissue_rejectsModifiedRefreshToken() throws Exception {
         // given
         LoginSession session = login();
-        String tamperedToken = tamperSignature(session.refreshToken());
+        String modifiedToken = modifyToken(session.refreshToken());
 
         // when & then
-        assertRefreshFailure(tamperedToken);
+        assertRefreshFailure(modifiedToken);
     }
 
     @Test
@@ -249,13 +249,13 @@ class AuthenticationCharacterizationIntegrationTest {
         return cookiePair.substring((REFRESH_TOKEN_COOKIE + "=").length());
     }
 
-    private String tamperSignature(String token) {
-        int signatureStart = token.lastIndexOf('.') + 1;
-        char original = token.charAt(signatureStart);
+    private String modifyToken(String token) {
+        int index = token.length() / 2;
+        char original = token.charAt(index);
         char replacement = original == 'a' ? 'b' : 'a';
-        return token.substring(0, signatureStart)
+        return token.substring(0, index)
             + replacement
-            + token.substring(signatureStart + 1);
+            + token.substring(index + 1);
     }
 
     private int refreshTokenCount() {

@@ -60,8 +60,7 @@ import com.wallet.boot.WalletApplication;
     },
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
-        "JWT_ACCESS_TOKEN_SECRET=test-access-token-secret-at-least-32-bytes",
-        "JWT_REFRESH_TOKEN_SECRET=test-refresh-token-secret-at-least-32-bytes"
+        "JWT_ACCESS_TOKEN_SECRET=test-access-token-secret-at-least-32-bytes"
     }
 )
 class BootWebRuntimeContractIntegrationTest {

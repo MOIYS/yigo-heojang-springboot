@@ -64,17 +64,11 @@ class PropertyLoadingContractTest {
     }
 
     @Test
-    void absentWildcardJwtFileRequiresBothExternalSecrets() throws Exception {
-        for (String missing : List.of("JWT_ACCESS_TOKEN_SECRET", "JWT_REFRESH_TOKEN_SECRET")) {
-            var environment = new MockEnvironment();
-            String other = missing.equals("JWT_ACCESS_TOKEN_SECRET")
-                ? "JWT_REFRESH_TOKEN_SECRET" : "JWT_ACCESS_TOKEN_SECRET";
-            environment.withProperty(other, "external-test-secret-at-least-32-bytes");
-            try (var context = context(environment, false, JwtTokenProvider.class)) {
-                assertThatThrownBy(context::refresh).hasStackTraceContaining(missing);
-            }
+    void absentWildcardJwtFileRequiresExternalAccessTokenSecret() throws Exception {
+        try (var context = context(new MockEnvironment(), false, JwtTokenProvider.class)) {
+            assertThatThrownBy(context::refresh).hasStackTraceContaining("JWT_ACCESS_TOKEN_SECRET");
         }
-        try (var context = context(secrets(), false, JwtTokenProvider.class)) {
+        try (var context = context(accessTokenSecret(), false, JwtTokenProvider.class)) {
             context.refresh();
             assertThat(context.getBean(JwtTokenProvider.class)).isNotNull();
         }
@@ -82,20 +76,18 @@ class PropertyLoadingContractTest {
 
     @Test
     void blankAndShortExternalSecretsStillFailStartup() throws Exception {
-        for (String key : List.of("JWT_ACCESS_TOKEN_SECRET", "JWT_REFRESH_TOKEN_SECRET")) {
-            for (String invalid : List.of("", "too-short")) {
-                var environment = secrets().withProperty(key, invalid);
-                try (var context = context(environment, false, JwtTokenProvider.class)) {
-                    assertThatThrownBy(context::refresh).hasStackTraceContaining(key + " must");
-                }
+        for (String invalid : List.of("", "too-short")) {
+            var environment = accessTokenSecret().withProperty("JWT_ACCESS_TOKEN_SECRET", invalid);
+            try (var context = context(environment, false, JwtTokenProvider.class)) {
+                assertThatThrownBy(context::refresh)
+                    .hasStackTraceContaining("JWT_ACCESS_TOKEN_SECRET must");
             }
         }
     }
 
-    private MockEnvironment secrets() {
+    private MockEnvironment accessTokenSecret() {
         return new MockEnvironment()
-            .withProperty("JWT_ACCESS_TOKEN_SECRET", "external-access-secret-at-least-32-bytes")
-            .withProperty("JWT_REFRESH_TOKEN_SECRET", "external-refresh-secret-at-least-32-bytes");
+            .withProperty("JWT_ACCESS_TOKEN_SECRET", "external-access-secret-at-least-32-bytes");
     }
 
     private AnnotationConfigApplicationContext context(MockEnvironment environment, boolean includeJwt,
