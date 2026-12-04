@@ -27,8 +27,9 @@ function Invoke-DockerCommand {
     )
 
     & docker @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "$FailureMessage (docker exit code: $LASTEXITCODE)"
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        throw "$FailureMessage (docker exit code: $exitCode)"
     }
 }
 
@@ -45,42 +46,41 @@ if ($PerfPasswordHash.Length -ne 60 -or $PerfPasswordHash -notmatch '^\$2[aby]\$
 }
 
 $performanceDirectory = $PSScriptRoot
-$cleanupPath = (Resolve-Path -LiteralPath (Join-Path $performanceDirectory 'perf_cleanup.sql')).Path
 $seedPath = (Resolve-Path -LiteralPath (Join-Path $performanceDirectory 'perf_seed.sql')).Path
+$cleanupScriptPath = (Resolve-Path -LiteralPath (Join-Path $performanceDirectory 'cleanup-perf-data.ps1')).Path
 
-$containerState = & docker inspect --format '{{.State.Running}}' $ContainerName 2>$null
-if ($LASTEXITCODE -ne 0 -or $containerState -ne 'true') {
-    throw "Docker container '$ContainerName' was not found or is not running."
-}
+& $cleanupScriptPath `
+    -ContainerName $ContainerName `
+    -Database $Database `
+    -MySqlUser $MySqlUser `
+    -MySqlPassword $MySqlPassword
 
-Write-Host "Copying performance SQL files to $ContainerName..."
-Invoke-DockerCommand `
-    -Arguments @('cp', $cleanupPath, "${ContainerName}:/tmp/perf_cleanup.sql") `
-    -FailureMessage 'Failed to copy perf_cleanup.sql'
+Write-Host "Copying performance seed SQL to $ContainerName..."
 Invoke-DockerCommand `
     -Arguments @('cp', $seedPath, "${ContainerName}:/tmp/perf_seed.sql") `
     -FailureMessage 'Failed to copy perf_seed.sql'
 
-$mysqlBaseArguments = @(
-    'exec',
-    '-i',
-    '-e', "MYSQL_PWD=$MySqlPassword",
-    $ContainerName,
-    'mysql',
-    "-u$MySqlUser",
-    '--default-character-set=utf8mb4',
-    $Database
-)
-
-Write-Host 'Cleaning the 20 performance accounts...'
-Invoke-DockerCommand `
-    -Arguments ($mysqlBaseArguments + @('-e', 'source /tmp/perf_cleanup.sql')) `
-    -FailureMessage 'perf_cleanup.sql failed'
-
-$initCommand = "SET @perf_password_hash = '$PerfPasswordHash'"
+$escapedPerfPasswordHash = $PerfPasswordHash.Replace("'", "''")
+$seedInput = "SET @perf_password_hash = '$escapedPerfPasswordHash';`nsource /tmp/perf_seed.sql;`n"
+$previousMySqlPassword = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
 Write-Host 'Seeding deterministic performance data...'
-Invoke-DockerCommand `
-    -Arguments ($mysqlBaseArguments + @("--init-command=$initCommand", '-e', 'source /tmp/perf_seed.sql')) `
-    -FailureMessage 'perf_seed.sql failed'
+try {
+    $env:MYSQL_PWD = $MySqlPassword
+    $seedInput | & docker exec -i -e MYSQL_PWD $ContainerName `
+        mysql "-u$MySqlUser" --default-character-set=utf8mb4 $Database
+    $seedExitCode = $LASTEXITCODE
+}
+finally {
+    if ($null -eq $previousMySqlPassword) {
+        Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MYSQL_PWD = $previousMySqlPassword
+    }
+}
+
+if ($seedExitCode -ne 0) {
+    throw "perf_seed.sql failed (docker exit code: $seedExitCode)"
+}
 
 Write-Host 'Performance data reset completed successfully.'

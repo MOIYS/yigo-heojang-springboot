@@ -88,57 +88,23 @@ $env:PERF_PASSWORD_HASH = '<대응하는 60자 BCrypt Hash>'
 
 Backend를 실행하고 `BASE_URL`이 실제 주소와 일치하는지 확인합니다.
 
-성능 데이터를 초기화합니다.
-
-```powershell
-.\performance\reset-perf-data.ps1
-```
-
-초기화에 성공하면 Smoke 테스트를 실행합니다.
-
-```powershell
-k6 run performance/k6/smoke.js
-```
+측정 실행기는 먼저 성능 데이터를 초기화한 뒤 Smoke 테스트를 실행합니다.
 
 첫 번째 성능 계정으로 로그인한 뒤 1 VU가 회원정보, 카드 목록·상세, 알림 목록을 한 번씩 조회합니다.
 
-모든 check가 성공하고 `http_req_failed`가 0인 경우에만 본 측정을 진행합니다.
+모든 check가 성공하고 `http_req_failed`가 0인 경우에만 본 측정으로 진행하며, 초기화 또는 Smoke 테스트 실패 시 즉시 중단합니다.
 
 ### 4. 동일 조건 3회 측정
 
-각 회차 직전에 성능 데이터를 초기화합니다. 기존 결과를 보호하기 위해 동일한 파일이 있으면 측정을 시작하지 않습니다.
+다음 명령은 데이터 초기화, Smoke 테스트, 각 회차 직전 초기화와 3회 측정을 순서대로 실행합니다.
 
 ```powershell
-New-Item -ItemType Directory -Force performance/results/raw | Out-Null
-
-foreach ($i in 1..3) {
-  $run = $i.ToString('00')
-  $path = "performance/results/raw/boot4-authenticated-read-$run"
-  if ((Test-Path "$path.json") -or (Test-Path "$path.txt")) {
-    throw "기존 측정 결과가 있습니다: $path"
-  }
-}
-
-foreach ($i in 1..3) {
-  $run = $i.ToString('00')
-  $path = "performance/results/raw/boot4-authenticated-read-$run"
-
-  try {
-    .\performance\reset-perf-data.ps1
-  } catch {
-    throw "성능 데이터 초기화 실패(run $run): $($_.Exception.Message)"
-  }
-
-  k6 run --summary-export "$path.json" `
-    performance/k6/authenticated-read.js 2>&1 |
-    Tee-Object "$path.txt"
-
-  $k6ExitCode = $LASTEXITCODE
-  if ($k6ExitCode -ne 0) { throw "k6 run $run failed: $k6ExitCode" }
-}
+.\performance\run-k6-measurement.ps1
 ```
 
-데이터 초기화 또는 k6 실행에 실패하면 측정을 중단합니다. 실패한 원본 결과는 별도로 보관하고 원인을 해결한 뒤 3회 측정을 다시 진행합니다.
+결과 접두어의 기본값은 `boot4-authenticated-read`입니다. `-ResultPrefix`로 다른 안전한 파일명 접두어를 지정할 수 있습니다. 시작 전에 세 회차의 JSON·텍스트 결과를 모두 검사하며, 하나라도 있으면 어떤 단계도 실행하지 않습니다.
+
+데이터 초기화 또는 k6 실행에 실패하면 측정을 중단합니다. 실패한 회차의 원본 결과는 보존하며, 원인을 해결한 뒤 새 접두어로 3회 측정을 다시 진행합니다.
 
 원본 JSON·텍스트는 `performance/results/raw/`에 저장하며 Git에서 제외합니다. 유효한 세 회차의 Endpoint별 응답 시간과 전체 처리량의 중앙값 및 최소~최대 범위를 기록합니다.
 
@@ -150,27 +116,13 @@ foreach ($i in 1..3) {
 
 측정 후 성능 데이터는 자동으로 삭제되지 않습니다.
 
-<details>
-<summary>성능 테스트 데이터 수동 정리</summary>
-
-정리할 MySQL 컨테이너와 DB 이름을 확인한 뒤 실행합니다.
+정리할 MySQL 컨테이너와 DB 이름을 확인한 뒤 독립된 정리 스크립트를 실행합니다.
 
 ```powershell
-$perfContainer = if ($env:DB_CONTAINER) { $env:DB_CONTAINER } else { 'yigo-mysql' }
-$perfDatabase = if ($env:DB_NAME) { $env:DB_NAME } else { 'wallet' }
-
-docker cp .\performance\perf_cleanup.sql "${perfContainer}:/tmp/perf_cleanup.sql"
-if ($LASTEXITCODE -ne 0) { throw 'cleanup SQL 복사 실패' }
-
-docker exec -i -e "MYSQL_PWD=$env:DB_PASSWORD" $perfContainer `
-  mysql "-u$env:DB_USER" --default-character-set=utf8mb4 $perfDatabase `
-  -e "source /tmp/perf_cleanup.sql"
-if ($LASTEXITCODE -ne 0) { throw '성능 테스트 데이터 정리 실패' }
+.\performance\cleanup-perf-data.ps1
 ```
 
 성공 시 `targeted_accounts=20`(고정 정리 대상 수), `remaining_accounts=0`을 반환합니다.
-
-</details>
 
 
 
