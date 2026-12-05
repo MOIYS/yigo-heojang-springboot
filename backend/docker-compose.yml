@@ -36,7 +36,7 @@ services:
       - redis-data:/data
 
   backend:
-    image: eclipse-temurin:21-jre
+    image: eclipse-temurin:21.0.13.1_2-jre
     container_name: yigo-backend
     working_dir: /app
     command: ["java", "-jar", "/app/yigo-heojang-backend.jar"]
