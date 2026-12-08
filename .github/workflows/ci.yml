@@ -44,6 +44,8 @@ jobs:
   # 이름을 바꾸지 말 것 — develop 보호 규칙이 이 이름을 필수 체크로 지정하고 있다.
   backend-test:
     runs-on: ubuntu-latest
+    env:
+      CI_DB_NAME: wallet_test
 
     # 통합 테스트가 실 MySQL을 요구한다(H2 배제). 로컬 docker-compose의 yigo-mysql과 같은 이미지.
     services:

@@ -84,8 +84,19 @@ curl.exe http://localhost:8080/api/terms
 
 ### Flyway
 
-애플리케이션을 기동하면 Flyway가 `src/main/resources/db/migration`의 V1을 빈 `wallet` DB에 적용합니다.
-기존 수동 생성 DB는 자동으로 baseline하지 않으며, Seed SQL은 Flyway 대상이 아닙니다.
+일반 애플리케이션은 `wallet`, Maven 통합 테스트는 기본적으로 `wallet_test`를 사용합니다. Flyway는 기동 시 접속한 빈 DB에 `src/main/resources/db/migration`의 V1을 적용합니다. 기존 수동 생성 DB는 자동으로 baseline하지 않으며, Seed SQL은 별도로 적재합니다.
+
+MySQL 볼륨을 처음 초기화할 때 Compose는 `wallet`을 만들고, `docker/mysql/init/01-create-databases.sql`로 `wallet_test`와 `wallet_perf`를 생성합니다. 기존 볼륨에서는 `backend` 디렉터리에서 같은 SQL을 실행합니다. 이미 존재하는 DB는 유지됩니다.
+
+```powershell
+Get-Content -Raw docker/mysql/init/01-create-databases.sql |
+  docker exec -i yigo-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --user=root'
+```
+
+```bash
+docker exec -i yigo-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --user=root' \
+  < docker/mysql/init/01-create-databases.sql
+```
 
 ### Seed 데이터
 
@@ -134,7 +145,9 @@ docker exec yigo-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DAT
 
 ### 단위·통합 테스트와 JaCoCo
 
-통합 테스트는 H2 대신 실제 MySQL 8과 Redis 7.2를 사용합니다. 테스트 데이터는 트랜잭션 롤백 또는 테스트 종료 후 정리로 남기지 않습니다. CI는 빈 MySQL에서 실행하며, 테스트 컨텍스트 기동 시 Flyway V1이 적용됩니다.
+통합 테스트에는 MySQL 8과 Redis 7.2가 필요합니다. 호스트에서 Maven을 실행할 때는 `db.properties`와 `redis.properties`에 호스트에서 접속할 수 있는 주소를 사용합니다. 기본 JDBC URL은 `db.properties`의 호스트·포트·옵션을 유지하고 DB 이름만 `wallet_test`로 바꿉니다. 기존 DB 계정에 `wallet_test` 접근 권한이 필요합니다. 명시적으로 지정한 `DB_URL` 또는 `-Ddb.url`이 기본 URL보다 우선합니다.
+
+`backend-test` CI도 빈 `wallet_test`에서 시작합니다. 테스트 컨텍스트가 기동될 때 Flyway가 V1을 적용하고, 테스트는 기존 픽스처를 사용합니다. 테스트 데이터는 트랜잭션 롤백 또는 테스트 종료 후 정리합니다.
 JWT는 `src/test/resources/jwt.properties`의 테스트 전용 값을 사용합니다.
 
 ```powershell
