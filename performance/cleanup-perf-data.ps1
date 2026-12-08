@@ -1,12 +1,16 @@
 [CmdletBinding()]
 param(
     [string]$ContainerName = $(if ($env:DB_CONTAINER) { $env:DB_CONTAINER } else { 'yigo-mysql' }),
-    [string]$Database = $(if ($env:DB_NAME) { $env:DB_NAME } else { 'wallet' }),
+    [string]$Database = $(if ($env:DB_NAME) { $env:DB_NAME } else { 'wallet_perf' }),
     [string]$MySqlUser = $env:DB_USER,
     [string]$MySqlPassword = $env:DB_PASSWORD
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Database -cne 'wallet_perf') {
+    throw 'DB_NAME must be exactly wallet_perf.'
+}
 
 if ([string]::IsNullOrWhiteSpace($MySqlUser)) {
     throw 'DB_USER is required.'
@@ -18,10 +22,6 @@ if ([string]::IsNullOrWhiteSpace($MySqlPassword)) {
 
 if ($ContainerName -notmatch '^[A-Za-z0-9_.-]+$') {
     throw 'DB_CONTAINER contains unsupported characters.'
-}
-
-if ($Database -notmatch '^[A-Za-z0-9_]+$') {
-    throw 'DB_NAME contains unsupported characters.'
 }
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {

@@ -55,7 +55,7 @@ k6를 사용하여 인증 읽기 API의 응답 시간과 처리량을 측정하�
 
 Backend 빌드 및 인프라 구성은 [Backend 실행 가이드](../backend/README.md)를 참고합니다.
 
-MySQL에는 Flyway V1과 `backend/db/data.sql`, `backend/db/91_seed_card_benefit.sql`이 적용되어 있어야 합니다. 데이터 초기화 대상 DB와 Backend가 사용하는 DB는 동일해야 합니다.
+먼저 [Backend의 DB 초기화 절차](../backend/README.md#flyway)에 따라 `wallet`, `wallet_test`, `wallet_perf`를 생성합니다. Flyway는 일반 Backend 기동 시 `wallet`, Maven 통합 테스트 기동 시 기본 `wallet_test`, 아래의 성능 측정용 Backend 기동 시 `wallet_perf`에 V1을 적용합니다.
 
 ### 2. 환경변수 설정
 
@@ -66,7 +66,7 @@ MySQL에는 Flyway V1과 `backend/db/data.sql`, `backend/db/91_seed_card_benefit
 | `PERF_PASSWORD_HASH` | 필수 입력 | 성능 계정의 BCrypt Hash |
 | `PERF_PASSWORD` | 필수 입력 | 성능 계정 로그인 비밀번호 |
 | `DB_CONTAINER` | `yigo-mysql` | MySQL 컨테이너 |
-| `DB_NAME` | `wallet` | 측정 대상 DB |
+| `DB_NAME` | `wallet_perf` | 초기화 및 정리 스크립트가 허용하는 유일한 DB 이름 (대소문자 구분) |
 | `BASE_URL` | `http://localhost:8080` | Backend 주소 |
 | `PERF_EMAILS` | 미지정 | 성능 계정 이메일 목록 (쉼표 구분) |
 | `PERF_ACCOUNT_COUNT` | `20` | `PERF_EMAILS` 미지정 시 계정 수 |
@@ -86,9 +86,36 @@ $env:PERF_PASSWORD_HASH = '<대응하는 60자 BCrypt Hash>'
 
 ### 3. 데이터 준비 및 Smoke 테스트
 
-Backend를 실행하고 `BASE_URL`이 실제 주소와 일치하는지 확인합니다.
+성능 측정 전용 PowerShell 창에서 Backend 실행 가이드에 따라 JWT와 로컬 Redis 연결을 준비합니다. 호스트에서 접속할 수 있는 `wallet_perf` JDBC URL을 `DB_URL`에 지정하고 Backend를 기동합니다. `db.properties`의 DB 계정에는 `wallet_perf` 접근 권한이 필요합니다. 아래 예제는 기본 Compose 포트를 사용합니다. Flyway 로그에서 `wallet_perf` 접속과 V1 적용을 확인합니다.
 
-측정 실행기는 먼저 성능 데이터를 초기화한 뒤 Smoke 테스트를 실행합니다.
+```powershell
+$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/wallet_perf?serverTimezone=Asia/Seoul&characterEncoding=UTF-8'
+java -jar .\backend\target\yigo-heojang-backend.jar
+```
+
+> 성능 측정용 터미널에 위 `DB_URL`이 남아 있으면 `mvnw test`도 `wallet_perf`에 연결합니다. 테스트는 `DB_URL`이 설정되지 않은 별도 PowerShell 창에서 실행하거나, 현재 창에서 `Remove-Item Env:DB_URL`을 실행한 뒤 시작하세요.
+
+다른 PowerShell 창에서 2절의 환경변수를 설정합니다. `wallet_perf`를 처음 준비할 때는 기초 시드를 다음 순서로 한 번 적재합니다. 기초 시드를 이미 적재했다면 이 단계를 건너뜁니다.
+
+```powershell
+& {
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $container = if ($env:DB_CONTAINER) { $env:DB_CONTAINER } else { 'yigo-mysql' }
+    $previousMySqlPassword = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
+    try {
+        $env:MYSQL_PWD = $env:DB_PASSWORD
+        foreach ($seed in @('backend/db/data.sql', 'backend/db/91_seed_card_benefit.sql')) {
+            Get-Content -Raw -Encoding utf8 -LiteralPath $seed |
+                docker exec -i -e MYSQL_PWD $container mysql "-u$env:DB_USER" --default-character-set=utf8mb4 wallet_perf
+            if ($LASTEXITCODE -ne 0) { throw "Seed 적재 실패 ($seed)" }
+        }
+    } finally {
+        [Environment]::SetEnvironmentVariable('MYSQL_PWD', $previousMySqlPassword, 'Process')
+    }
+}
+```
+
+측정이 끝날 때까지 Backend는 `wallet_perf`에 연결된 상태여야 합니다. `BASE_URL`이 이 Backend의 주소와 일치하는지 확인합니다. 측정 실행기는 성능 데이터를 다시 초기화한 뒤 Smoke 테스트를 실행합니다.
 
 첫 번째 성능 계정으로 로그인한 뒤 1 VU가 회원정보, 카드 목록·상세, 알림 목록을 한 번씩 조회합니다.
 
