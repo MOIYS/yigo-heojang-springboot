@@ -1,6 +1,7 @@
 package com.wallet.auth.service;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 
@@ -9,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.wallet.auth.domain.RefreshToken;
 import com.wallet.auth.mapper.RefreshTokenMapper;
+import com.wallet.auth.mapper.RefreshTokenMapper.TokenFamily;
 import com.wallet.common.util.Sha256Hasher;
 
 @RequiredArgsConstructor
@@ -18,14 +20,11 @@ public class RefreshTokenService {
     private final Sha256Hasher sha256Hasher;
 
     @Transactional
-    public void replace(Long memberId, String refreshToken, LocalDateTime expiresAt) {
-        refreshTokenMapper.revokeAllByMemberId(
-            memberId,
-            RefreshToken.REVOKE_REASON_REISSUED);
-
+    public void createFamily(Long memberId, String refreshToken, LocalDateTime expiresAt) {
+        String familyId = UUID.randomUUID().toString();
         String tokenHash = sha256Hasher.sha256(refreshToken);
 
-        refreshTokenMapper.insert(memberId, tokenHash, expiresAt);
+        refreshTokenMapper.insert(memberId, familyId, tokenHash, expiresAt);
     }
 
     @Transactional(readOnly = true)
@@ -36,11 +35,16 @@ public class RefreshTokenService {
     }
 
     @Transactional
-    public void revokeByToken(String refreshToken) {
+    public void revokeFamilyByToken(String refreshToken) {
         String tokenHash = sha256Hasher.sha256(refreshToken);
+        TokenFamily family = refreshTokenMapper.findTokenFamilyByHash(tokenHash);
+        if (family == null) {
+            return;
+        }
 
-        refreshTokenMapper.revokeByHash(
-            tokenHash,
+        refreshTokenMapper.revokeFamily(
+            family.memberId(),
+            family.familyId(),
             RefreshToken.REVOKE_REASON_LOGOUT
         );
     }

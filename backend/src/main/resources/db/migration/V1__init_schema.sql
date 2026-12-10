@@ -144,6 +144,7 @@ CREATE TABLE simple_password_verification (
 CREATE TABLE refresh_token (
     refresh_token_id BIGINT       NOT NULL AUTO_INCREMENT COMMENT 'Refresh Token ID',
     member_id        BIGINT       NOT NULL COMMENT '회원 ID',
+    family_id        CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT (UUID()) COMMENT 'Refresh Token family ID',
     token_hash       VARCHAR(255) NOT NULL COMMENT '토큰 단방향 해시',
     expires_at       DATETIME     NOT NULL COMMENT '만료일시',
     revoked_at       DATETIME     NULL COMMENT '폐기일시. NULL이면 유효',
@@ -151,7 +152,8 @@ CREATE TABLE refresh_token (
     created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '발급일시',
     PRIMARY KEY (refresh_token_id),
     UNIQUE KEY uk_refresh_token_hash (token_hash),
-    KEY idx_refresh_token_member_validity (member_id, revoked_at, expires_at),
+    KEY idx_refresh_token_member_revoked (member_id, revoked_at),
+    KEY idx_refresh_token_family (family_id),
     CONSTRAINT fk_refresh_token_member FOREIGN KEY (member_id) REFERENCES member (member_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT 'Refresh Token';
 

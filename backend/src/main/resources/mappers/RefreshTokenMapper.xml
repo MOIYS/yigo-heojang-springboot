@@ -5,14 +5,23 @@
 
 <mapper namespace="com.wallet.auth.mapper.RefreshTokenMapper">
 
+    <resultMap id="tokenFamilyResultMap" type="com.wallet.auth.mapper.RefreshTokenMapper$TokenFamily">
+        <constructor>
+            <arg column="member_id" javaType="Long"/>
+            <arg column="family_id" javaType="String"/>
+        </constructor>
+    </resultMap>
+
     <insert id="insert">
         INSERT INTO refresh_token (
             member_id,
+            family_id,
             token_hash,
             expires_at
         )
         VALUES (
                    #{memberId},
+                   #{familyId},
                    #{tokenHash},
                    #{expiresAt}
                )
@@ -22,6 +31,7 @@
         SELECT
             refresh_token_id AS refreshTokenId,
             member_id AS memberId,
+            family_id AS familyId,
             token_hash AS tokenHash,
             expires_at AS expiresAt,
             revoked_at AS revokedAt,
@@ -34,12 +44,19 @@
             LIMIT 1
     </select>
 
-    <update id="revokeByHash">
+    <select id="findTokenFamilyByHash" resultMap="tokenFamilyResultMap">
+        SELECT member_id, family_id
+        FROM refresh_token
+        WHERE token_hash = #{tokenHash}
+    </select>
+
+    <update id="revokeFamily">
         UPDATE refresh_token
         SET
             revoked_at = NOW(),
             revoke_reason = #{revokeReason}
-        WHERE token_hash = #{tokenHash}
+        WHERE member_id = #{memberId}
+          AND family_id = #{familyId}
           AND revoked_at IS NULL
     </update>
 

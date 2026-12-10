@@ -105,7 +105,7 @@ public class AuthService {
         LocalDateTime refreshTokenExpiresAt = LocalDateTime.now()
             .plusSeconds(jwtTokenProvider.getRefreshTokenValidityInSeconds());
 
-        refreshTokenService.replace(
+        refreshTokenService.createFamily(
             member.getMemberId(),
             refreshToken,
             refreshTokenExpiresAt
@@ -165,7 +165,7 @@ public class AuthService {
             return;
         }
 
-        refreshTokenService.revokeByToken(refreshToken);
+        refreshTokenService.revokeFamilyByToken(refreshToken);
     }
 
     private void validateEmailNotDuplicated(String email) {

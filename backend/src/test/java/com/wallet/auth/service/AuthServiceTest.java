@@ -120,7 +120,7 @@ class AuthServiceTest {
         verify(jwtTokenProvider).createAccessToken(member);
         verify(refreshTokenGenerator).generate();
 
-        verify(refreshTokenService).replace(
+        verify(refreshTokenService).createFamily(
             eq(member.getMemberId()),
             eq("refresh.token.value"),
             any(LocalDateTime.class)
@@ -148,7 +148,7 @@ class AuthServiceTest {
 
         verify(memberMapper).findByEmail("unknown@example.com");
 
-        verify(refreshTokenService, never()).replace(
+        verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
             any()
@@ -184,7 +184,7 @@ class AuthServiceTest {
 
         verify(memberMapper).findByEmail("user@example.com");
 
-        verify(refreshTokenService, never()).replace(
+        verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
             any()
@@ -220,7 +220,7 @@ class AuthServiceTest {
 
         verify(memberMapper).findByEmail("user@example.com");
 
-        verify(refreshTokenService, never()).replace(
+        verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
             any()
@@ -256,7 +256,7 @@ class AuthServiceTest {
 
         verify(memberMapper).findByEmail("user@example.com");
 
-        verify(refreshTokenService, never()).replace(
+        verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
             any()
@@ -304,8 +304,8 @@ class AuthServiceTest {
         verify(refreshTokenService).findValidToken(refreshToken);
         verify(memberMapper).findById(memberId);
         verify(jwtTokenProvider).createAccessToken(member);
-        verify(refreshTokenService, never()).replace(any(), any(), any());
-        verify(refreshTokenService, never()).revokeByToken(any());
+        verify(refreshTokenService, never()).createFamily(any(), any(), any());
+        verify(refreshTokenService, never()).revokeFamilyByToken(any());
     }
 
     @Test
@@ -340,8 +340,8 @@ class AuthServiceTest {
         assertThat(firstResponse.accessToken()).isEqualTo("first.access.token");
         assertThat(secondResponse.accessToken()).isEqualTo("second.access.token");
         verify(refreshTokenService, times(2)).findValidToken(refreshToken);
-        verify(refreshTokenService, never()).replace(any(), any(), any());
-        verify(refreshTokenService, never()).revokeByToken(any());
+        verify(refreshTokenService, never()).createFamily(any(), any(), any());
+        verify(refreshTokenService, never()).revokeFamilyByToken(any());
     }
 
     @Test
@@ -410,7 +410,7 @@ class AuthServiceTest {
         authService.logout(refreshToken);
 
         // then
-        verify(refreshTokenService).revokeByToken(refreshToken);
+        verify(refreshTokenService).revokeFamilyByToken(refreshToken);
     }
 
     @Test
@@ -420,7 +420,7 @@ class AuthServiceTest {
         authService.logout(null);
 
         // then
-        verify(refreshTokenService, never()).revokeByToken(any());
+        verify(refreshTokenService, never()).revokeFamilyByToken(any());
     }
 
     @Test
@@ -433,7 +433,7 @@ class AuthServiceTest {
         authService.logout(refreshToken);
 
         // then
-        verify(refreshTokenService).revokeByToken(refreshToken);
+        verify(refreshTokenService).revokeFamilyByToken(refreshToken);
     }
 
     @Test

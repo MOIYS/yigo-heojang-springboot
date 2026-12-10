@@ -11,14 +11,18 @@ import com.wallet.auth.domain.RefreshToken;
 public interface RefreshTokenMapper {
     void insert(
         @Param("memberId") Long memberId,
+        @Param("familyId") String familyId,
         @Param("tokenHash") String tokenHash,
         @Param("expiresAt") LocalDateTime expiresAt
     );
 
     RefreshToken findValidTokenByHash(@Param("tokenHash") String tokenHash);
 
-    void revokeByHash(
-        @Param("tokenHash") String tokenHash,
+    TokenFamily findTokenFamilyByHash(@Param("tokenHash") String tokenHash);
+
+    void revokeFamily(
+        @Param("memberId") Long memberId,
+        @Param("familyId") String familyId,
         @Param("revokeReason") String revokeReason
     );
 
@@ -26,4 +30,6 @@ public interface RefreshTokenMapper {
         @Param("memberId") Long memberId,
         @Param("revokeReason") String revokeReason
     );
+
+    record TokenFamily(Long memberId, String familyId) {}
 }
