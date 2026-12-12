@@ -5,48 +5,64 @@
 
 <mapper namespace="com.wallet.auth.mapper.RefreshTokenMapper">
 
+    <sql id="tokenColumns">
+        refresh_token_id AS refreshTokenId,
+        member_id AS memberId,
+        family_id AS familyId,
+        token_hash AS tokenHash,
+        expires_at AS expiresAt,
+        revoked_at AS revokedAt,
+        revoke_reason AS revokeReason,
+        created_at AS createdAt
+    </sql>
+
     <insert id="insert">
-        INSERT INTO refresh_token (
-            member_id,
-            token_hash,
-            expires_at
-        )
-        VALUES (
-                   #{memberId},
-                   #{tokenHash},
-                   #{expiresAt}
-               )
+        INSERT INTO refresh_token (member_id, family_id, token_hash, expires_at, created_at)
+        VALUES (#{memberId}, #{familyId}, #{tokenHash}, #{expiresAt}, #{createdAt})
     </insert>
 
-    <select id="findValidTokenByHash" resultType="com.wallet.auth.domain.RefreshToken">
-        SELECT
-            refresh_token_id AS refreshTokenId,
-            member_id AS memberId,
-            token_hash AS tokenHash,
-            expires_at AS expiresAt,
-            revoked_at AS revokedAt,
-            revoke_reason AS revokeReason,
-            created_at AS createdAt
+    <select id="findTokenByHash" resultType="com.wallet.auth.domain.RefreshToken">
+        SELECT <include refid="tokenColumns"/>
         FROM refresh_token
         WHERE token_hash = #{tokenHash}
-          AND revoked_at IS NULL
-          AND expires_at > NOW()
-            LIMIT 1
     </select>
 
-    <update id="revokeByHash">
+    <select id="findTokenByIdForUpdate" resultType="com.wallet.auth.domain.RefreshToken">
+        SELECT <include refid="tokenColumns"/>
+        FROM refresh_token
+        WHERE refresh_token_id = #{tokenId}
+        FOR UPDATE
+    </select>
+
+    <select id="findLatestFamilyTokensForUpdate" resultType="com.wallet.auth.domain.RefreshToken">
+        SELECT <include refid="tokenColumns"/>
+        FROM refresh_token
+        WHERE member_id = #{memberId}
+          AND family_id = #{familyId}
+        ORDER BY refresh_token_id DESC
+        LIMIT 2
+        FOR UPDATE
+    </select>
+
+    <update id="markReissued">
         UPDATE refresh_token
-        SET
-            revoked_at = NOW(),
+        SET revoked_at = #{revokedAt},
+            revoke_reason = 'REISSUED'
+        WHERE refresh_token_id = #{tokenId}
+    </update>
+
+    <update id="revokeFamily">
+        UPDATE refresh_token
+        SET revoked_at = #{revokedAt},
             revoke_reason = #{revokeReason}
-        WHERE token_hash = #{tokenHash}
+        WHERE member_id = #{memberId}
+          AND family_id = #{familyId}
           AND revoked_at IS NULL
     </update>
 
     <update id="revokeAllByMemberId">
         UPDATE refresh_token
-        SET
-            revoked_at = NOW(),
+        SET revoked_at = #{revokedAt},
             revoke_reason = #{revokeReason}
         WHERE member_id = #{memberId}
           AND revoked_at IS NULL

@@ -1,10 +1,14 @@
 package com.wallet.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
 
 import jakarta.servlet.http.Cookie;
 import javax.sql.DataSource;
@@ -18,24 +22,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockCookie;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
-import com.wallet.common.util.Sha256Hasher;
+import com.wallet.auth.filter.JwtAuthenticationFilter;
 import com.wallet.boot.WalletApplication;
+import com.wallet.common.util.Sha256Hasher;
 
 /**
  * 현재 인증 요구사항을 통합 테스트로 검증한다.
  *
  * <p>실제 Spring MVC, Service, MyBatis와 MySQL을 사용하며 테스트 데이터는
  * 각 테스트의 트랜잭션이 끝날 때 롤백한다.</p>
- *
- * <p>현재 요구사항인 Refresh Token 비회전과 재사용 허용은 후속 RTR 구현에서
- * 의도적으로 변경될 예정이다.</p>
  */
 @SpringBootTest(classes = WalletApplication.class)
 @Transactional
@@ -49,6 +53,12 @@ class AuthenticationIntegrationTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Autowired
+    private Clock clock;
 
     private MockMvc mockMvc;
     private JdbcTemplate jdbc;
@@ -77,14 +87,24 @@ class AuthenticationIntegrationTest {
     }
 
     @Test
-    @DisplayName("로그인 - Access Token을 응답하고 HttpOnly Refresh Token의 해시를 저장한다")
-    void login_issuesAccessTokenAndRefreshCookie() throws Exception {
-        // when
-        LoginSession session = login();
+    @DisplayName("로그인 - Access Token을 발급한다")
+    void login_issuesAccessToken() throws Exception {
+        MvcResult result = performLogin()
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+            .andReturn();
+        assertThat(readAccessToken(result)).isNotBlank();
+    }
 
-        // then
-        assertThat(session.accessToken()).isNotBlank();
-        assertThat(session.setCookieHeader())
+    @Test
+    @DisplayName("로그인 - HttpOnly 쿠키로 리프레시 세션을 발급한다")
+    void login_establishesRefreshSession() throws Exception {
+        MvcResult result = performLogin()
+            .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+            .andReturn();
+
+        String setCookieHeader = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookieHeader)
             .contains("refreshToken=")
             .contains("HttpOnly")
             .contains("Path=/")
@@ -97,80 +117,176 @@ class AuthenticationIntegrationTest {
             String.class,
             memberId
         );
+        String refreshToken = extractRefreshToken(setCookieHeader);
         assertThat(storedHash)
-            .isEqualTo(new Sha256Hasher().sha256(session.refreshToken()))
-            .isNotEqualTo(session.refreshToken());
+            .isEqualTo(new Sha256Hasher().sha256(refreshToken))
+            .isNotEqualTo(refreshToken);
         assertThat(activeRefreshTokenCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("토큰 재발급 - Access Token만 변경하고 동일 Refresh Token의 재사용을 허용한다")
-    void reissue_changesOnlyAccessTokenAndAllowsRefreshTokenReuse() throws Exception {
-        // given
-        // 후속 RTR 구현 전 현재 요구사항: Refresh Token은 회전하지 않으며 재사용할 수 있다.
+    @DisplayName("토큰 재발급 - 새 Access Token을 발급한다")
+    void reissueTokens_issuesNewAccessToken() throws Exception {
         LoginSession session = login();
         waitUntilNextJwtSecond();
 
-        // when
         MvcResult firstReissue = reissue(session.refreshToken());
-        MvcResult secondReissue = reissue(session.refreshToken());
 
-        // then
         String firstAccessToken = readAccessToken(firstReissue);
-        String secondAccessToken = readAccessToken(secondReissue);
         assertThat(firstAccessToken).isNotEqualTo(session.accessToken());
-        assertThat(secondAccessToken).isNotBlank();
-        assertThat(activeRefreshTokenCount()).isEqualTo(1);
-        assertThat(refreshTokenCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("재로그인 - 기존 Refresh Token을 REISSUED 사유로 폐기한다")
-    void relogin_revokesPreviousRefreshToken() throws Exception {
-        // given
-        LoginSession firstSession = login();
-        waitUntilNextJwtSecond();
+    @DisplayName("토큰 재발급 - 최초 만료 시각을 유지하며 Refresh Token을 회전한다")
+    void reissueTokens_rotatesRefreshToken() throws Exception {
+        LoginSession session = login();
+        String originalToken = session.refreshToken();
+        LocalDateTime originalExpiry = expiry(originalToken);
 
-        // when
+        MvcResult result = reissue(originalToken);
+        Cookie nextCookie = MockCookie.parse(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+        assertThat(nextCookie.getValue()).isNotBlank().isNotEqualTo(originalToken);
+        assertThat(nextCookie.isHttpOnly()).isTrue();
+        assertThat(nextCookie.getSecure()).isFalse();
+        assertThat(nextCookie.getPath()).isEqualTo("/");
+        assertThat(nextCookie.getAttribute("SameSite")).isEqualTo("Lax");
+        assertThat(nextCookie.getMaxAge()).isBetween(1, 43_200);
+
+        String previousToken = nextCookie.getValue();
+        String newRefreshToken = responseToken(reissue(previousToken));
+        assertThat(newRefreshToken).isNotEqualTo(previousToken).isNotEqualTo(originalToken);
+        assertThat(familyId(previousToken)).isEqualTo(familyId(originalToken));
+        assertThat(familyId(newRefreshToken)).isEqualTo(familyId(originalToken));
+        assertThat(expiry(previousToken)).isEqualTo(originalExpiry);
+        assertThat(expiry(newRefreshToken)).isEqualTo(originalExpiry);
+        assertThat(revokeReason(originalToken)).isEqualTo("REISSUED");
+        assertThat(revokeReason(previousToken)).isEqualTo("REISSUED");
+        assertThat(activeRefreshTokenCount()).isEqualTo(1);
+        assertThat(refreshTokenCount()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("재로그인 - 기존 기기의 세션을 유지한다")
+    void relogin_preservesExistingSession() throws Exception {
+        LoginSession firstSession = login();
         LoginSession secondSession = login();
 
-        // then
         assertThat(secondSession.refreshToken()).isNotEqualTo(firstSession.refreshToken());
+        String firstFamilyId = familyId(firstSession.refreshToken());
+        assertThat(firstFamilyId).isNotBlank().isNotEqualTo(familyId(secondSession.refreshToken()));
+        assertThat(activeRefreshTokenCount()).isEqualTo(2);
+        reissue(firstSession.refreshToken());
+        reissue(secondSession.refreshToken());
+    }
+
+    @Test
+    @DisplayName("로그아웃 - 제시된 토큰의 family만 폐기한다")
+    void logout_revokesOnlyPresentedFamily() throws Exception {
+        LoginSession firstSession = login();
+        LoginSession secondSession = login();
+        String newRefreshToken = responseToken(reissue(firstSession.refreshToken()));
+
+        logout(newRefreshToken);
+
         assertThat(revokeReason(firstSession.refreshToken())).isEqualTo("REISSUED");
+        assertThat(revokeReason(newRefreshToken)).isEqualTo("LOGOUT");
         assertThat(revokeReason(secondSession.refreshToken())).isNull();
         assertThat(activeRefreshTokenCount()).isEqualTo(1);
         assertRefreshFailure(firstSession.refreshToken());
+        assertRefreshFailure(newRefreshToken);
+        reissue(secondSession.refreshToken());
     }
 
     @Test
-    @DisplayName("로그아웃 - DB 토큰을 LOGOUT 사유로 폐기하고 Refresh Token 쿠키를 만료시킨다")
-    void logout_revokesRefreshTokenAndExpiresCookie() throws Exception {
-        // given
+    @DisplayName("비밀번호 재설정 - 회원의 모든 family를 폐기한다")
+    void passwordReset_revokesRefreshTokensAcrossFamilies() throws Exception {
+        LoginSession firstSession = login();
+        LoginSession secondSession = login();
+        String resetToken = "verified-password-reset-token";
+        jdbc.update(
+            "INSERT INTO password_reset_verification "
+                + "(member_id, verification_code_hash, verification_status, verification_code_expires_at, "
+                + "reset_token_hash, reset_token_expires_at, verified_at) "
+                + "VALUES (?, ?, 'VERIFIED', DATE_ADD(NOW(), INTERVAL 5 MINUTE), "
+                + "?, DATE_ADD(NOW(), INTERVAL 5 MINUTE), NOW())",
+            memberId,
+            new Sha256Hasher().sha256("123456"),
+            new Sha256Hasher().sha256(resetToken)
+        );
+
+        mockMvc.perform(post("/api/auth/password/resets")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"passwordResetToken":"%s","newPassword":"changed123!"}
+                    """.formatted(resetToken)))
+            .andExpect(status().isOk());
+
+        assertFamilyTokensRevoked(firstSession, secondSession, "PASSWORD_RESET");
+    }
+
+    @Test
+    @DisplayName("회원 탈퇴 - 회원의 모든 family를 폐기한다")
+    void withdrawal_revokesRefreshTokensAcrossFamilies() throws Exception {
+        LoginSession firstSession = login();
+        LoginSession secondSession = login();
+        jdbc.update(
+            "INSERT INTO term (term_code, term_scope, term_name, is_required, term_status) "
+                + "VALUES ('IT_AUTH_WITHDRAWAL', 'WITHDRAWAL', '탈퇴 안내', 1, 'ACTIVE')"
+        );
+        jdbc.update(
+            "INSERT INTO term_version (term_id, version, content, effective_started_at) "
+                + "SELECT term_id, '1.0', '탈퇴 안내', NOW() FROM term WHERE term_code = 'IT_AUTH_WITHDRAWAL'"
+        );
+        Long termVersionId = jdbc.queryForObject(
+            "SELECT tv.term_version_id FROM term_version tv "
+                + "INNER JOIN term t ON t.term_id = tv.term_id WHERE t.term_code = 'IT_AUTH_WITHDRAWAL'",
+            Long.class
+        );
+        MockMvc authenticatedMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+            .addFilter(jwtAuthenticationFilter, "/api/*")
+            .build();
+
+        authenticatedMvc.perform(delete("/api/members/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + firstSession.accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"password":"%s","reasonType":"LOW_USAGE","termVersionId":%d}
+                    """.formatted(PASSWORD, termVersionId)))
+            .andExpect(status().isOk());
+
+        assertFamilyTokensRevoked(firstSession, secondSession, "MEMBER_WITHDRAWN");
+    }
+
+    @Test
+    @DisplayName("로그아웃 - Refresh Token을 폐기한다")
+    void logout_revokesRefreshToken() throws Exception {
         LoginSession session = login();
 
-        // when
-        MvcResult result = mockMvc.perform(post("/api/auth/logout")
-                .cookie(refreshTokenCookie(session.refreshToken())))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.success").value(true))
-            .andExpect(jsonPath("$.code").value("SUCCESS"))
-            .andReturn();
+        logout(session.refreshToken());
 
-        // then
-        assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE))
-            .contains("refreshToken=")
-            .contains("Max-Age=0")
-            .contains("HttpOnly")
-            .contains("Path=/")
-            .contains("SameSite=Lax");
         assertThat(revokeReason(session.refreshToken())).isEqualTo("LOGOUT");
         assertThat(activeRefreshTokenCount()).isZero();
         assertRefreshFailure(session.refreshToken());
     }
 
     @Test
+    @DisplayName("로그아웃 - Refresh Token 쿠키를 만료시킨다")
+    void logout_expiresRefreshCookie() throws Exception {
+        LoginSession session = login();
+
+        MvcResult result = logout(session.refreshToken());
+
+        assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+            .contains("refreshToken=")
+            .contains("Max-Age=0")
+            .contains("HttpOnly")
+            .contains("Path=/")
+            .contains("SameSite=Lax");
+    }
+
+    @Test
     @DisplayName("토큰 재발급 실패 - 일부 변경된 opaque Refresh Token을 상태 코드와 오류 본문으로 거부한다")
-    void reissue_rejectsModifiedRefreshToken() throws Exception {
+    void reissueTokens_rejectsModifiedRefreshToken() throws Exception {
         // given
         LoginSession session = login();
         String modifiedToken = modifyToken(session.refreshToken());
@@ -181,12 +297,12 @@ class AuthenticationIntegrationTest {
 
     @Test
     @DisplayName("토큰 재발급 실패 - DB 유효기간이 지난 Refresh Token을 거부한다")
-    void reissue_rejectsExpiredRefreshToken() throws Exception {
+    void reissueTokens_rejectsExpiredRefreshToken() throws Exception {
         // given
         LoginSession session = login();
         jdbc.update(
-            "UPDATE refresh_token SET expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) "
-                + "WHERE token_hash = ?",
+            "UPDATE refresh_token SET expires_at = ? WHERE token_hash = ?",
+            expiry(session.refreshToken()).minusDays(1),
             new Sha256Hasher().sha256(session.refreshToken())
         );
 
@@ -195,26 +311,21 @@ class AuthenticationIntegrationTest {
     }
 
     private LoginSession login() throws Exception {
+        MvcResult result = performLogin().andReturn();
+        String setCookieHeader = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookieHeader).isNotBlank();
+        return new LoginSession(readAccessToken(result), extractRefreshToken(setCookieHeader));
+    }
+
+    private ResultActions performLogin() throws Exception {
         String requestBody = "{\"email\":\"" + EMAIL + "\",\"password\":\"" + PASSWORD + "\"}";
 
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
+        return mockMvc.perform(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(requestBody))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.success").value(true))
-            .andExpect(jsonPath("$.code").value("SUCCESS"))
-            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-            .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-            .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
-            .andReturn();
-
-        String setCookieHeader = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
-        assertThat(setCookieHeader).isNotBlank();
-        return new LoginSession(
-            readAccessToken(result),
-            extractRefreshToken(setCookieHeader),
-            setCookieHeader
-        );
+            .andExpect(jsonPath("$.code").value("SUCCESS"));
     }
 
     private MvcResult reissue(String refreshToken) throws Exception {
@@ -225,7 +336,8 @@ class AuthenticationIntegrationTest {
             .andExpect(jsonPath("$.code").value("SUCCESS"))
             .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
             .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-            .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+            .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+            .andExpect(header().exists(HttpHeaders.SET_COOKIE))
             .andReturn();
     }
 
@@ -239,6 +351,15 @@ class AuthenticationIntegrationTest {
             .andExpect(jsonPath("$.data").doesNotExist());
     }
 
+    private MvcResult logout(String refreshToken) throws Exception {
+        return mockMvc.perform(post("/api/auth/logout")
+                .cookie(refreshTokenCookie(refreshToken)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.code").value("SUCCESS"))
+            .andReturn();
+    }
+
     private Cookie refreshTokenCookie(String refreshToken) {
         return new Cookie(REFRESH_TOKEN_COOKIE, refreshToken);
     }
@@ -250,6 +371,18 @@ class AuthenticationIntegrationTest {
     private String extractRefreshToken(String setCookieHeader) {
         String cookiePair = setCookieHeader.substring(0, setCookieHeader.indexOf(';'));
         return cookiePair.substring((REFRESH_TOKEN_COOKIE + "=").length());
+    }
+
+    private String responseToken(MvcResult result) {
+        return extractRefreshToken(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+    }
+
+    private LocalDateTime expiry(String token) {
+        return jdbc.queryForObject(
+            "SELECT expires_at FROM refresh_token WHERE token_hash = ?",
+            (row, index) -> row.getObject(1, LocalDateTime.class),
+            new Sha256Hasher().sha256(token)
+        );
     }
 
     private String modifyToken(String token) {
@@ -270,11 +403,13 @@ class AuthenticationIntegrationTest {
     }
 
     private int activeRefreshTokenCount() {
+        LocalDateTime now = LocalDateTime.now(clock);
         return jdbc.queryForObject(
             "SELECT COUNT(*) FROM refresh_token "
-                + "WHERE member_id = ? AND revoked_at IS NULL AND expires_at > NOW()",
+                + "WHERE member_id = ? AND revoked_at IS NULL AND expires_at > ?",
             Integer.class,
-            memberId
+            memberId,
+            now
         );
     }
 
@@ -286,6 +421,24 @@ class AuthenticationIntegrationTest {
         );
     }
 
+    private String familyId(String refreshToken) {
+        return jdbc.queryForObject(
+            "SELECT family_id FROM refresh_token WHERE token_hash = ?",
+            String.class,
+            new Sha256Hasher().sha256(refreshToken)
+        );
+    }
+
+    private void assertFamilyTokensRevoked(LoginSession firstSession, LoginSession secondSession, String reason)
+        throws Exception {
+        assertThat(familyId(firstSession.refreshToken())).isNotEqualTo(familyId(secondSession.refreshToken()));
+        assertThat(revokeReason(firstSession.refreshToken())).isEqualTo(reason);
+        assertThat(revokeReason(secondSession.refreshToken())).isEqualTo(reason);
+        assertThat(activeRefreshTokenCount()).isZero();
+        assertRefreshFailure(firstSession.refreshToken());
+        assertRefreshFailure(secondSession.refreshToken());
+    }
+
     private void waitUntilNextJwtSecond() throws InterruptedException {
         long issuedAtSecond = System.currentTimeMillis() / 1000;
         while (System.currentTimeMillis() / 1000 == issuedAtSecond) {
@@ -295,7 +448,6 @@ class AuthenticationIntegrationTest {
 
     private record LoginSession(
         String accessToken,
-        String refreshToken,
-        String setCookieHeader
+        String refreshToken
     ) {}
 }

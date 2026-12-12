@@ -23,3 +23,7 @@ spring:
       filter:
         # 수동 MVC 구성에는 없었던 요청 본문 변환 필터를 활성화하지 않는다.
         enabled: false
+
+auth:
+  refresh-token:
+    rotation-grace-seconds: 10

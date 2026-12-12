@@ -401,7 +401,8 @@ class MemberWithdrawalIntegrationTest {
             memberId
         );
         insert(
-            "INSERT INTO refresh_token (member_id, token_hash, expires_at) VALUES (?, ?, '2027-01-01 00:00:00')",
+            "INSERT INTO refresh_token (member_id, token_hash, expires_at, created_at) "
+                + "VALUES (?, ?, '2027-01-01 00:00:00', '2026-01-01 00:00:00')",
             memberId, "IT-WD-REFRESH-" + memberId
         );
 

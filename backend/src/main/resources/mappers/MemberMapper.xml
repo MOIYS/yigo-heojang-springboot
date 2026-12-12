@@ -24,7 +24,7 @@
             LIMIT 1
     </select>
 
-    <select id="findById" resultType="com.wallet.member.domain.Member">
+    <sql id="memberById">
         SELECT
             member_id AS memberId,
             email,
@@ -41,7 +41,15 @@
         FROM member
         WHERE member_id = #{memberId}
           AND withdrawn_at IS NULL
-            LIMIT 1
+    </sql>
+
+    <select id="findById" resultType="com.wallet.member.domain.Member">
+        <include refid="memberById"/>
+    </select>
+
+    <select id="findByIdForUpdate" resultType="com.wallet.member.domain.Member">
+        <include refid="memberById"/>
+        FOR UPDATE
     </select>
 
     <!--

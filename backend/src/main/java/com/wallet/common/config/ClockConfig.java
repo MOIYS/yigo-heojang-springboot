@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Profile;
  * 이 프로젝트의 모든 배치가 KST 기준으로 날짜를 판단하므로, Clock 빈 자체를 Asia/Seoul로
  * 고정해서 등록한다. 그러면 이 Clock을 쓰는 곳은 매번 시간대를 다시 맞출 필요 없이
  * LocalDate.now(clock)만 호출하면 항상 KST 기준 오늘이 나온다.
+ * 시간은 밀리초 정밀도로 제공한다.
  */
 @Configuration
 public class ClockConfig {
@@ -29,7 +30,7 @@ public class ClockConfig {
     @Bean
     @Profile("!local")
     public Clock systemClock() {
-        return Clock.system(KST);
+        return Clock.tickMillis(KST);
     }
 
     /**
@@ -42,7 +43,7 @@ public class ClockConfig {
     @Bean
     @Profile("local")
     public Clock localClock() {
-        Clock systemClock = Clock.system(KST);
+        Clock systemClock = Clock.tickMillis(KST);
         String configuredDate = System.getProperty("test.clock.date");
 
         if (configuredDate == null || configuredDate.isBlank()) {

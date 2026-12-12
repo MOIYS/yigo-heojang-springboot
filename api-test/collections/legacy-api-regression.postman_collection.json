@@ -18,6 +18,7 @@
   "variable": [
     { "key": "accessToken", "value": "" },
     { "key": "refreshToken", "value": "" },
+    { "key": "previousRefreshToken", "value": "" },
     { "key": "signupTermsAgreements", "value": "[]" },
     { "key": "signupMemberId", "value": "" },
     { "key": "userCardId", "value": "" },
@@ -142,6 +143,7 @@
                   "if (pm.response.code !== 200) {",
                   "  pm.collectionVariables.unset('accessToken');",
                   "  pm.collectionVariables.unset('refreshToken');",
+                  "  pm.collectionVariables.unset('previousRefreshToken');",
                   "  pm.execution.setNextRequest(null);",
                   "}",
                   "pm.test('Access Token과 HttpOnly Refresh Token 쿠키를 발급한다', function () {",
@@ -221,7 +223,8 @@
           ]
         },
         {
-          "name": "[legacy] 토큰 재발급 - Refresh Token 비회전",
+          "name": "토큰 재발급 - Refresh Token 회전",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
             "auth": { "type": "noauth" },
             "method": "POST",
@@ -233,12 +236,25 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('[legacy] Access Token만 반환하고 Refresh Token을 회전하지 않는다', function () {",
+                  "pm.test('Access Token과 회전된 Refresh Token 쿠키를 발급한다', function () {",
                   "  pm.response.to.have.status(200);",
                   "  const body = pm.response.json();",
                   "  pm.expect(body.data.accessToken).to.match(/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/);",
                   "  pm.expect(body.data.tokenType).to.eql('Bearer');",
-                  "  pm.expect(pm.response.headers.has('Set-Cookie')).to.eql(false);",
+                  "  pm.expect(body.data).not.to.have.property('refreshToken');",
+                  "  const setCookie = pm.response.headers.get('Set-Cookie');",
+                  "  pm.expect(setCookie).to.be.a('string');",
+                  "  pm.expect(setCookie).to.include('HttpOnly').and.include('Path=/').and.include('SameSite=Lax');",
+                  "  pm.expect(setCookie).not.to.match(/;\\s*Secure(?:;|$)/i);",
+                  "  const maxAge = setCookie.match(/;\\s*Max-Age=(\\d+)(?:;|$)/i);",
+                  "  pm.expect(maxAge).not.to.eql(null);",
+                  "  pm.expect(Number(maxAge[1])).to.be.within(1, 43200);",
+                  "  const match = setCookie.match(/^refreshToken=([^;]+)/);",
+                  "  pm.expect(match).not.to.eql(null);",
+                  "  const previous = pm.collectionVariables.get('refreshToken');",
+                  "  pm.expect(match[1]).not.to.eql(previous);",
+                  "  pm.collectionVariables.set('previousRefreshToken', previous);",
+                  "  pm.collectionVariables.set('refreshToken', match[1]);",
                   "  pm.collectionVariables.set('accessToken', body.data.accessToken);",
                   "});"
                 ]
@@ -247,11 +263,12 @@
           ]
         },
         {
-          "name": "[legacy] 토큰 재발급 - 동일 Refresh Token 재사용",
+          "name": "토큰 재발급 - 유예 기간 내 회전 토큰 거부",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
             "auth": { "type": "noauth" },
             "method": "POST",
-            "header": [{ "key": "Cookie", "value": "refreshToken={{refreshToken}}" }],
+            "header": [{ "key": "Cookie", "value": "refreshToken={{previousRefreshToken}}" }],
             "url": "{{baseUrl}}/api/auth/token"
           },
           "event": [
@@ -259,13 +276,13 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('[legacy] 동일 Refresh Token을 다시 사용할 수 있다', function () {",
-                  "  pm.response.to.have.status(200);",
+                  "pm.test('회전된 토큰에 409를 반환하고 새 토큰을 발급하지 않는다', function () {",
+                  "  pm.response.to.have.status(409);",
                   "  const body = pm.response.json();",
-                  "  pm.expect(body.success).to.eql(true);",
-                  "  pm.expect(body.data.accessToken).to.match(/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/);",
+                  "  pm.expect(body.success).to.eql(false);",
+                  "  pm.expect(body.code).to.eql('TOKEN_ALREADY_ROTATED');",
+                  "  pm.expect(body.data ?? null).to.eql(null);",
                   "  pm.expect(pm.response.headers.has('Set-Cookie')).to.eql(false);",
-                  "  pm.collectionVariables.set('accessToken', body.data.accessToken);",
                   "});"
                 ]
               }
@@ -534,6 +551,7 @@
       "item": [
         {
           "name": "로그아웃",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
             "auth": { "type": "noauth" },
             "method": "POST",
@@ -556,6 +574,7 @@
         },
         {
           "name": "로그아웃한 Refresh Token 재사용",
+          "protocolProfileBehavior": { "disableCookies": true },
           "request": {
             "auth": { "type": "noauth" },
             "method": "POST",

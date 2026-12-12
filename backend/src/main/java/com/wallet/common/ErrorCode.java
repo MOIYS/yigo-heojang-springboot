@@ -66,6 +66,11 @@ public enum ErrorCode {
         "REFRESH_TOKEN_FAILED",
         "토큰 갱신에 실패했습니다."),
 
+    TOKEN_ALREADY_ROTATED(
+        HttpStatus.CONFLICT,
+        "TOKEN_ALREADY_ROTATED",
+        "이미 갱신된 리프레시 토큰입니다."),
+
     /** 접근 권한 없음 */
     ACCESS_DENIED(
         HttpStatus.FORBIDDEN,

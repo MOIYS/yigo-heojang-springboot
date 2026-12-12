@@ -23,6 +23,7 @@ import com.wallet.auth.dto.PasswordResetCodeRequest;
 import com.wallet.auth.dto.PasswordResetCodeVerifyRequest;
 import com.wallet.auth.dto.PasswordResetCodeVerifyResponse;
 import com.wallet.auth.dto.PasswordResetRequest;
+import com.wallet.auth.dto.ReissueResult;
 import com.wallet.auth.dto.SignupEmailVerificationConfirmRequest;
 import com.wallet.auth.dto.SignupEmailVerificationConfirmResponse;
 import com.wallet.auth.dto.SignupEmailVerificationRequest;
@@ -34,6 +35,7 @@ import com.wallet.auth.service.AuthService;
 import com.wallet.auth.service.PasswordResetService;
 import com.wallet.auth.service.SignupEmailVerificationService;
 import com.wallet.common.ApiResponse;
+import com.wallet.common.exception.BusinessException;
 
 @RequiredArgsConstructor
 @RestController
@@ -101,14 +103,20 @@ public class AuthController {
     }
 
     @PostMapping("/token")
-    public ResponseEntity<ApiResponse<TokenResponse>> reissueAccessToken(
+    public ResponseEntity<ApiResponse<TokenResponse>> reissueTokens(
         @CookieValue(value = REFRESH_TOKEN_COOKIE_NAME, required = false) String refreshToken
     ) {
-        TokenResponse response = authService.reissueAccessToken(refreshToken);
+        ReissueResult result = authService.reissueTokens(refreshToken);
+        if (result.errorCode() != null) {
+            throw new BusinessException(result.errorCode());
+        }
 
-        return ResponseEntity.ok(
-            ApiResponse.success("토큰 재발급에 성공했습니다.", response)
+        ResponseCookie refreshTokenCookie = createRefreshTokenCookie(
+            result.refreshToken(), result.refreshTokenExpiresIn()
         );
+        return ResponseEntity.ok()
+            .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString())
+            .body(ApiResponse.success("토큰 재발급에 성공했습니다.", result.response()));
     }
 
     @PostMapping("/logout")
