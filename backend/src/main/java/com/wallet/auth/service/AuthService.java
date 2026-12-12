@@ -1,6 +1,8 @@
 package com.wallet.auth.service;
 
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -18,6 +20,7 @@ import com.wallet.auth.domain.TermScope;
 import com.wallet.auth.dto.LoginMemberResponse;
 import com.wallet.auth.dto.LoginRequest;
 import com.wallet.auth.dto.LoginResult;
+import com.wallet.auth.dto.ReissueResult;
 import com.wallet.auth.dto.SignupRequest;
 import com.wallet.auth.dto.SignupResponse;
 import com.wallet.auth.dto.TermAgreementRequest;
@@ -50,6 +53,7 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final TermAgreementMapper termAgreementMapper;
     private final SignupEmailVerificationService signupEmailVerificationService;
+    private final Clock clock;
 
     @Transactional
     public SignupResponse signup(SignupRequest request) {
@@ -102,13 +106,12 @@ public class AuthService {
         String accessToken = jwtTokenProvider.createAccessToken(member);
         String refreshToken = refreshTokenGenerator.generate();
 
-        LocalDateTime refreshTokenExpiresAt = LocalDateTime.now()
-            .plusSeconds(jwtTokenProvider.getRefreshTokenValidityInSeconds());
+        long refreshTokenValidity = jwtTokenProvider.getRefreshTokenValidityInSeconds();
 
         refreshTokenService.createFamily(
             member.getMemberId(),
             refreshToken,
-            refreshTokenExpiresAt
+            refreshTokenValidity
         );
 
         LoginMemberResponse memberResponse = new LoginMemberResponse(
@@ -123,40 +126,49 @@ public class AuthService {
             refreshToken,
             "Bearer",
             jwtTokenProvider.getAccessTokenValidityInSeconds(),
-            jwtTokenProvider.getRefreshTokenValidityInSeconds(),
+            refreshTokenValidity,
             memberResponse
         );
     }
 
-    @Transactional(readOnly = true)
-    public TokenResponse reissueAccessToken(String refreshToken) {
+    @Transactional
+    public ReissueResult reissueTokens(String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
         }
 
-        RefreshToken savedToken = refreshTokenService.findValidToken(refreshToken);
-
-        if (savedToken == null) {
+        RefreshToken storedRefreshToken = refreshTokenService.findToken(refreshToken);
+        if (storedRefreshToken == null) {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
         }
 
-        Long memberId = savedToken.getMemberId();
-
-        Member member = memberMapper.findById(memberId);
-
+        // 비밀번호 재설정과 회원 탈퇴도 회원 행을 먼저 갱신한 뒤 세션을 폐기한다.
+        Member member = memberMapper.findByIdForUpdate(storedRefreshToken.getMemberId());
         if (member == null) {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
+        }
+
+        RefreshToken lockedToken = refreshTokenService.lockToken(storedRefreshToken.getRefreshTokenId());
+        if (lockedToken == null) {
+            throw new BusinessException(ErrorCode.REFRESH_TOKEN_FAILED);
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        ErrorCode rotationError = refreshTokenService.checkRotation(lockedToken, now);
+        if (rotationError != null) {
+            // family 폐기가 커밋된 뒤 컨트롤러에서 오류 응답으로 변환한다.
+            return ReissueResult.failure(rotationError);
         }
 
         validateActiveMember(member);
 
         String accessToken = jwtTokenProvider.createAccessToken(member);
-
-        return new TokenResponse(
-            accessToken,
-            "Bearer",
-            jwtTokenProvider.getAccessTokenValidityInSeconds()
+        String newRefreshToken = refreshTokenGenerator.generate();
+        refreshTokenService.rotate(lockedToken, newRefreshToken, now);
+        long remainingSeconds = Duration.between(now, lockedToken.getExpiresAt()).toSeconds();
+        TokenResponse response = new TokenResponse(
+            accessToken, "Bearer", jwtTokenProvider.getAccessTokenValidityInSeconds()
         );
+        return ReissueResult.success(response, newRefreshToken, remainingSeconds);
     }
 
     @Transactional
@@ -165,7 +177,7 @@ public class AuthService {
             return;
         }
 
-        refreshTokenService.revokeFamilyByToken(refreshToken);
+        refreshTokenService.revokeFamilyOnLogout(refreshToken);
     }
 
     private void validateEmailNotDuplicated(String email) {

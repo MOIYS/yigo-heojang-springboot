@@ -3,6 +3,8 @@ package com.wallet.auth.domain;
 import java.time.LocalDateTime;
 
 public class RefreshToken {
+    public static final String REVOKE_REASON_REISSUED = "REISSUED";
+    public static final String REVOKE_REASON_REUSE_DETECTED = "REUSE_DETECTED";
     public static final String REVOKE_REASON_LOGOUT = "LOGOUT";
     public static final String REVOKE_REASON_PASSWORD_RESET = "PASSWORD_RESET";
     public static final String REVOKE_REASON_PASSWORD_CHANGED = "PASSWORD_CHANGED";

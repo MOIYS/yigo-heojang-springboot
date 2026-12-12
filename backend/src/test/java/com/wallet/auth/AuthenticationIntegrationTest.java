@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+
 import jakarta.servlet.http.Cookie;
 import javax.sql.DataSource;
 
@@ -19,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockCookie;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -36,9 +40,6 @@ import com.wallet.common.util.Sha256Hasher;
  *
  * <p>실제 Spring MVC, Service, MyBatis와 MySQL을 사용하며 테스트 데이터는
  * 각 테스트의 트랜잭션이 끝날 때 롤백한다.</p>
- *
- * <p>현재 요구사항인 Refresh Token 비회전과 재사용 허용은 후속 RTR 구현에서
- * 의도적으로 변경될 예정이다.</p>
  */
 @SpringBootTest(classes = WalletApplication.class)
 @Transactional
@@ -55,6 +56,9 @@ class AuthenticationIntegrationTest {
 
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @Autowired
+    private Clock clock;
 
     private MockMvc mockMvc;
     private JdbcTemplate jdbc;
@@ -122,7 +126,7 @@ class AuthenticationIntegrationTest {
 
     @Test
     @DisplayName("토큰 재발급 - 새 Access Token을 발급한다")
-    void reissue_issuesNewAccessToken() throws Exception {
+    void reissueTokens_issuesNewAccessToken() throws Exception {
         LoginSession session = login();
         waitUntilNextJwtSecond();
 
@@ -133,16 +137,32 @@ class AuthenticationIntegrationTest {
     }
 
     @Test
-    @DisplayName("토큰 재발급 - 동일 Refresh Token의 재사용을 허용한다")
-    void reissue_acceptsSameRefreshTokenAgain() throws Exception {
+    @DisplayName("토큰 재발급 - 최초 만료 시각을 유지하며 Refresh Token을 회전한다")
+    void reissueTokens_rotatesRefreshToken() throws Exception {
         LoginSession session = login();
+        String originalToken = session.refreshToken();
+        LocalDateTime originalExpiry = expiry(originalToken);
 
-        reissue(session.refreshToken());
-        MvcResult secondReissue = reissue(session.refreshToken());
+        MvcResult result = reissue(originalToken);
+        Cookie nextCookie = MockCookie.parse(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+        assertThat(nextCookie.getValue()).isNotBlank().isNotEqualTo(originalToken);
+        assertThat(nextCookie.isHttpOnly()).isTrue();
+        assertThat(nextCookie.getSecure()).isFalse();
+        assertThat(nextCookie.getPath()).isEqualTo("/");
+        assertThat(nextCookie.getAttribute("SameSite")).isEqualTo("Lax");
+        assertThat(nextCookie.getMaxAge()).isBetween(1, 43_200);
 
-        assertThat(readAccessToken(secondReissue)).isNotBlank();
+        String previousToken = nextCookie.getValue();
+        String newRefreshToken = responseToken(reissue(previousToken));
+        assertThat(newRefreshToken).isNotEqualTo(previousToken).isNotEqualTo(originalToken);
+        assertThat(familyId(previousToken)).isEqualTo(familyId(originalToken));
+        assertThat(familyId(newRefreshToken)).isEqualTo(familyId(originalToken));
+        assertThat(expiry(previousToken)).isEqualTo(originalExpiry);
+        assertThat(expiry(newRefreshToken)).isEqualTo(originalExpiry);
+        assertThat(revokeReason(originalToken)).isEqualTo("REISSUED");
+        assertThat(revokeReason(previousToken)).isEqualTo("REISSUED");
         assertThat(activeRefreshTokenCount()).isEqualTo(1);
-        assertThat(refreshTokenCount()).isEqualTo(1);
+        assertThat(refreshTokenCount()).isEqualTo(3);
     }
 
     @Test
@@ -164,26 +184,16 @@ class AuthenticationIntegrationTest {
     void logout_revokesOnlyPresentedFamily() throws Exception {
         LoginSession firstSession = login();
         LoginSession secondSession = login();
-        String firstFamilyId = familyId(firstSession.refreshToken());
+        String newRefreshToken = responseToken(reissue(firstSession.refreshToken()));
 
-        String sameFamilyToken = "additional-token-in-first-family";
-        jdbc.update(
-            "INSERT INTO refresh_token (member_id, family_id, token_hash, expires_at) "
-                + "VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR))",
-            memberId,
-            firstFamilyId,
-            new Sha256Hasher().sha256(sameFamilyToken)
-        );
-        reissue(sameFamilyToken);
+        logout(newRefreshToken);
 
-        logout(firstSession.refreshToken());
-
-        assertThat(revokeReason(firstSession.refreshToken())).isEqualTo("LOGOUT");
-        assertThat(revokeReason(sameFamilyToken)).isEqualTo("LOGOUT");
+        assertThat(revokeReason(firstSession.refreshToken())).isEqualTo("REISSUED");
+        assertThat(revokeReason(newRefreshToken)).isEqualTo("LOGOUT");
         assertThat(revokeReason(secondSession.refreshToken())).isNull();
         assertThat(activeRefreshTokenCount()).isEqualTo(1);
         assertRefreshFailure(firstSession.refreshToken());
-        assertRefreshFailure(sameFamilyToken);
+        assertRefreshFailure(newRefreshToken);
         reissue(secondSession.refreshToken());
     }
 
@@ -276,7 +286,7 @@ class AuthenticationIntegrationTest {
 
     @Test
     @DisplayName("토큰 재발급 실패 - 일부 변경된 opaque Refresh Token을 상태 코드와 오류 본문으로 거부한다")
-    void reissue_rejectsModifiedRefreshToken() throws Exception {
+    void reissueTokens_rejectsModifiedRefreshToken() throws Exception {
         // given
         LoginSession session = login();
         String modifiedToken = modifyToken(session.refreshToken());
@@ -287,12 +297,12 @@ class AuthenticationIntegrationTest {
 
     @Test
     @DisplayName("토큰 재발급 실패 - DB 유효기간이 지난 Refresh Token을 거부한다")
-    void reissue_rejectsExpiredRefreshToken() throws Exception {
+    void reissueTokens_rejectsExpiredRefreshToken() throws Exception {
         // given
         LoginSession session = login();
         jdbc.update(
-            "UPDATE refresh_token SET expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) "
-                + "WHERE token_hash = ?",
+            "UPDATE refresh_token SET expires_at = ? WHERE token_hash = ?",
+            expiry(session.refreshToken()).minusDays(1),
             new Sha256Hasher().sha256(session.refreshToken())
         );
 
@@ -326,7 +336,8 @@ class AuthenticationIntegrationTest {
             .andExpect(jsonPath("$.code").value("SUCCESS"))
             .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
             .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-            .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+            .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+            .andExpect(header().exists(HttpHeaders.SET_COOKIE))
             .andReturn();
     }
 
@@ -362,6 +373,18 @@ class AuthenticationIntegrationTest {
         return cookiePair.substring((REFRESH_TOKEN_COOKIE + "=").length());
     }
 
+    private String responseToken(MvcResult result) {
+        return extractRefreshToken(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+    }
+
+    private LocalDateTime expiry(String token) {
+        return jdbc.queryForObject(
+            "SELECT expires_at FROM refresh_token WHERE token_hash = ?",
+            (row, index) -> row.getObject(1, LocalDateTime.class),
+            new Sha256Hasher().sha256(token)
+        );
+    }
+
     private String modifyToken(String token) {
         int index = token.length() / 2;
         char original = token.charAt(index);
@@ -380,11 +403,13 @@ class AuthenticationIntegrationTest {
     }
 
     private int activeRefreshTokenCount() {
+        LocalDateTime now = LocalDateTime.now(clock);
         return jdbc.queryForObject(
             "SELECT COUNT(*) FROM refresh_token "
-                + "WHERE member_id = ? AND revoked_at IS NULL AND expires_at > NOW()",
+                + "WHERE member_id = ? AND revoked_at IS NULL AND expires_at > ?",
             Integer.class,
-            memberId
+            memberId,
+            now
         );
     }
 

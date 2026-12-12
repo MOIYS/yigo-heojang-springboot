@@ -4,14 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-    import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +33,7 @@ import com.wallet.auth.dto.LoginResult;
 import com.wallet.auth.dto.SignupRequest;
 import com.wallet.auth.dto.SignupResponse;
 import com.wallet.auth.dto.TermAgreementRequest;
-import com.wallet.auth.dto.TokenResponse;
+import com.wallet.auth.dto.ReissueResult;
 import com.wallet.auth.jwt.JwtTokenProvider;
 import com.wallet.auth.mapper.TermAgreementMapper;
 import com.wallet.auth.support.RefreshTokenGenerator;
@@ -41,6 +43,9 @@ import com.wallet.member.domain.Member;
 import com.wallet.member.mapper.MemberMapper;
 
 class AuthServiceTest {
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 11, 10, 2, 3);
+    private static final Clock CLOCK = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
 
     private MemberMapper memberMapper;
     private JwtTokenProvider jwtTokenProvider;
@@ -68,7 +73,8 @@ class AuthServiceTest {
             passwordEncoder,
             refreshTokenService,
             termAgreementMapper,
-            signupEmailVerificationService
+            signupEmailVerificationService,
+            CLOCK
         );
     }
 
@@ -123,7 +129,7 @@ class AuthServiceTest {
         verify(refreshTokenService).createFamily(
             eq(member.getMemberId()),
             eq("refresh.token.value"),
-            any(LocalDateTime.class)
+            anyLong()
         );
     }
 
@@ -151,7 +157,7 @@ class AuthServiceTest {
         verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
-            any()
+            anyLong()
         );
     }
 
@@ -187,7 +193,7 @@ class AuthServiceTest {
         verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
-            any()
+            anyLong()
         );
     }
 
@@ -223,7 +229,7 @@ class AuthServiceTest {
         verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
-            any()
+            anyLong()
         );
     }
 
@@ -259,144 +265,117 @@ class AuthServiceTest {
         verify(refreshTokenService, never()).createFamily(
             any(),
             any(),
-            any()
+            anyLong()
         );
     }
 
     @Test
-    @DisplayName("토큰 재발급 성공 - 유효한 Refresh Token이면 새로운 Access Token을 반환한다")
-    void reissueAccessToken_success() {
-        // given
+    @DisplayName("토큰 재발급 성공 - 유효한 세션의 후속 토큰을 반환한다")
+    void reissueTokens_returnsNewToken() {
         String refreshToken = "refresh.token.value";
         Long memberId = 1L;
+        Long refreshTokenId = 2L;
+        RefreshToken lockedToken = new RefreshToken();
+        ReflectionTestUtils.setField(lockedToken, "memberId", memberId);
+        ReflectionTestUtils.setField(lockedToken, "refreshTokenId", refreshTokenId);
+        ReflectionTestUtils.setField(lockedToken, "expiresAt", NOW.plusMinutes(10));
+        Member member = createMember(memberId, "user@example.com", "encoded", "이재혁", "ACTIVE");
 
-        RefreshToken savedToken = new RefreshToken();
-        ReflectionTestUtils.setField(savedToken, "memberId", memberId);
-
-        Member member = createMember(
-            memberId,
-            "user@example.com",
-            passwordEncoder.encode("1234"),
-            "이재혁",
-            "ACTIVE"
-        );
-
-        when(refreshTokenService.findValidToken(refreshToken))
-            .thenReturn(savedToken);
-
-        when(memberMapper.findById(memberId))
-            .thenReturn(member);
-
-        when(jwtTokenProvider.createAccessToken(member))
-            .thenReturn("new.access.token");
-
-        when(jwtTokenProvider.getAccessTokenValidityInSeconds())
-            .thenReturn(1800L);
-
-        // when
-        TokenResponse response = authService.reissueAccessToken(refreshToken);
-
-        // then
-        assertThat(response.accessToken()).isEqualTo("new.access.token");
-        assertThat(response.tokenType()).isEqualTo("Bearer");
-        assertThat(response.expiresIn()).isEqualTo(1800L);
-
-        verify(refreshTokenService).findValidToken(refreshToken);
-        verify(memberMapper).findById(memberId);
-        verify(jwtTokenProvider).createAccessToken(member);
-        verify(refreshTokenService, never()).createFamily(any(), any(), any());
-        verify(refreshTokenService, never()).revokeFamilyByToken(any());
-    }
-
-    @Test
-    @DisplayName("토큰 재발급 - 동일한 Refresh Token을 재사용하며 회전하지 않는다")
-    void reissueAccessToken_legacy_allowsRefreshTokenReuseWithoutRotation() {
-        // given
-        String refreshToken = "refresh.token.value";
-        Long memberId = 1L;
-
-        RefreshToken savedToken = new RefreshToken();
-        ReflectionTestUtils.setField(savedToken, "memberId", memberId);
-
-        Member member = createMember(
-            memberId,
-            "user@example.com",
-            passwordEncoder.encode("1234"),
-            "이재혁",
-            "ACTIVE"
-        );
-
-        when(refreshTokenService.findValidToken(refreshToken)).thenReturn(savedToken);
-        when(memberMapper.findById(memberId)).thenReturn(member);
-        when(jwtTokenProvider.createAccessToken(member))
-            .thenReturn("first.access.token", "second.access.token");
+        when(refreshTokenService.findToken(refreshToken)).thenReturn(lockedToken);
+        when(memberMapper.findByIdForUpdate(memberId)).thenReturn(member);
+        when(refreshTokenService.lockToken(refreshTokenId)).thenReturn(lockedToken);
+        when(refreshTokenGenerator.generate()).thenReturn("new.refresh.token");
+        when(jwtTokenProvider.createAccessToken(member)).thenReturn("new.access.token");
         when(jwtTokenProvider.getAccessTokenValidityInSeconds()).thenReturn(1800L);
 
-        // when
-        TokenResponse firstResponse = authService.reissueAccessToken(refreshToken);
-        TokenResponse secondResponse = authService.reissueAccessToken(refreshToken);
+        ReissueResult result = authService.reissueTokens(refreshToken);
 
-        // then
-        assertThat(firstResponse.accessToken()).isEqualTo("first.access.token");
-        assertThat(secondResponse.accessToken()).isEqualTo("second.access.token");
-        verify(refreshTokenService, times(2)).findValidToken(refreshToken);
-        verify(refreshTokenService, never()).createFamily(any(), any(), any());
-        verify(refreshTokenService, never()).revokeFamilyByToken(any());
+        assertThat(result.errorCode()).isNull();
+        assertThat(result.refreshToken()).isEqualTo("new.refresh.token");
+        assertThat(result.refreshTokenExpiresIn()).isEqualTo(600L);
+        assertThat(result.response().accessToken()).isEqualTo("new.access.token");
+        assertThat(result.response().tokenType()).isEqualTo("Bearer");
+        assertThat(result.response().expiresIn()).isEqualTo(1800L);
+        verify(refreshTokenService).rotate(lockedToken, "new.refresh.token", NOW);
+    }
+
+    @Test
+    @DisplayName("토큰 재발급 실패 - 이미 회전된 토큰에 후속 토큰을 발급하지 않는다")
+    void reissueTokens_rejectsAlreadyRotatedToken() {
+        String refreshToken = "refresh.token.value";
+        Long memberId = 1L;
+        Long refreshTokenId = 2L;
+        RefreshToken token = new RefreshToken();
+        ReflectionTestUtils.setField(token, "memberId", memberId);
+        ReflectionTestUtils.setField(token, "refreshTokenId", refreshTokenId);
+        Member member = createMember(memberId, "user@example.com", "encoded", "이재혁", "ACTIVE");
+
+        when(refreshTokenService.findToken(refreshToken)).thenReturn(token);
+        when(memberMapper.findByIdForUpdate(memberId)).thenReturn(member);
+        when(refreshTokenService.lockToken(refreshTokenId)).thenReturn(token);
+        when(refreshTokenService.checkRotation(token, NOW)).thenReturn(ErrorCode.TOKEN_ALREADY_ROTATED);
+
+        ReissueResult result = authService.reissueTokens(refreshToken);
+
+        assertThat(result.errorCode()).isEqualTo(ErrorCode.TOKEN_ALREADY_ROTATED);
+        assertThat(result.response()).isNull();
+        verify(refreshTokenService, never()).rotate(any(), any(), any());
+        verify(jwtTokenProvider, never()).createAccessToken(any());
     }
 
     @Test
     @DisplayName("토큰 재발급 실패 - DB에 유효한 Refresh Token이 없으면 REFRESH_TOKEN_FAILED 예외가 발생한다")
-    void reissueAccessToken_fail_whenTokenNotFoundInDatabase() {
+    void reissueTokens_fail_whenTokenNotFoundInDatabase() {
         // given
         String refreshToken = "refresh.token.value";
 
-        when(refreshTokenService.findValidToken(refreshToken))
+        when(refreshTokenService.findToken(refreshToken))
             .thenReturn(null);
 
         // when
         BusinessException exception = assertThrows(
             BusinessException.class,
-            () -> authService.reissueAccessToken(refreshToken)
+            () -> authService.reissueTokens(refreshToken)
         );
 
         // then
         assertThat(exception.getErrorCode())
             .isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
 
-        verify(refreshTokenService).findValidToken(refreshToken);
+        verify(refreshTokenService).findToken(refreshToken);
     }
 
     @Test
     @DisplayName("토큰 재발급 실패 - Refresh Token이 없으면 REFRESH_TOKEN_FAILED 예외가 발생한다")
-    void reissueAccessToken_fail_whenTokenIsMissing() {
+    void reissueTokens_fail_whenTokenIsMissing() {
         // when
         BusinessException exception = assertThrows(
             BusinessException.class,
-            () -> authService.reissueAccessToken(null)
+            () -> authService.reissueTokens(null)
         );
 
         // then
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
-        verify(refreshTokenService, never()).findValidToken(any());
+        verify(refreshTokenService, never()).findToken(any());
     }
 
     @Test
     @DisplayName("토큰 재발급 실패 - 일부 변경된 Refresh Token이 DB에 없으면 거부한다")
-    void reissueAccessToken_fail_whenTokenIsModified() {
+    void reissueTokens_fail_whenTokenIsModified() {
         // given
         String refreshToken = "modified-opaque-token";
-        when(refreshTokenService.findValidToken(refreshToken)).thenReturn(null);
+        when(refreshTokenService.findToken(refreshToken)).thenReturn(null);
 
         // when
         BusinessException exception = assertThrows(
             BusinessException.class,
-            () -> authService.reissueAccessToken(refreshToken)
+            () -> authService.reissueTokens(refreshToken)
         );
 
         // then
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_FAILED);
-        verify(refreshTokenService).findValidToken(refreshToken);
-        verify(memberMapper, never()).findById(any());
+        verify(refreshTokenService).findToken(refreshToken);
+        verify(memberMapper, never()).findByIdForUpdate(any());
         verify(jwtTokenProvider, never()).createAccessToken(any());
     }
 
@@ -410,7 +389,7 @@ class AuthServiceTest {
         authService.logout(refreshToken);
 
         // then
-        verify(refreshTokenService).revokeFamilyByToken(refreshToken);
+        verify(refreshTokenService).revokeFamilyOnLogout(refreshToken);
     }
 
     @Test
@@ -420,7 +399,7 @@ class AuthServiceTest {
         authService.logout(null);
 
         // then
-        verify(refreshTokenService, never()).revokeFamilyByToken(any());
+        verify(refreshTokenService, never()).revokeFamilyOnLogout(any());
     }
 
     @Test
@@ -433,7 +412,7 @@ class AuthServiceTest {
         authService.logout(refreshToken);
 
         // then
-        verify(refreshTokenService).revokeFamilyByToken(refreshToken);
+        verify(refreshTokenService).revokeFamilyOnLogout(refreshToken);
     }
 
     @Test
