@@ -62,11 +62,6 @@ export const verifySignupEmailVerification = (
 
 }
 
-// Access Token 재발급 요청
-export const reissueAccessToken = () => {
-  return api.post('/api/auth/token')
-}
-
 // 로그아웃 요청
 export const logout = () => {
   return api.post('/api/auth/logout')
