@@ -2,12 +2,12 @@ package com.wallet.boot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import tools.jackson.databind.json.JsonMapper;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.web.context.support.StaticWebApplicationContext;
 import org.springframework.web.filter.CharacterEncodingFilter;
-
-import com.wallet.auth.filter.JwtAuthenticationFilter;
 
 class WebFilterRegistrationTest {
 
@@ -28,15 +28,15 @@ class WebFilterRegistrationTest {
     }
 
     @Test
-    void jwtFilterKeepsLegacyApiScopeDispatcherAndRunsAfterEncoding() {
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(null, JsonMapper.builder().build(), null);
-        FilterRegistrationBean<JwtAuthenticationFilter> registration =
-            configuration.jwtAuthenticationFilterRegistration(filter);
+    @DisplayName("보안 필터 체인은 인코딩 필터 다음에 API 경로에 등록된다")
+    void securityFilterChainRegistration_runsAfterEncodingForApiRequests() {
+        try (var context = new StaticWebApplicationContext()) {
+            DelegatingFilterProxyRegistrationBean registration = configuration.securityFilterChainRegistration(context);
 
-        assertThat(registration.getFilter()).isSameAs(filter);
-        assertThat(registration.getUrlPatterns()).containsExactly("/api/*");
-        assertThat(registration.getOrder())
-            .isEqualTo(WebFilterConfiguration.JWT_FILTER_ORDER)
-            .isGreaterThan(WebFilterConfiguration.ENCODING_FILTER_ORDER);
+            assertThat(registration.getUrlPatterns()).containsExactly("/api/*");
+            assertThat(registration.getOrder())
+                .isEqualTo(WebFilterConfiguration.SECURITY_FILTER_ORDER)
+                .isGreaterThan(WebFilterConfiguration.ENCODING_FILTER_ORDER);
+        }
     }
 }

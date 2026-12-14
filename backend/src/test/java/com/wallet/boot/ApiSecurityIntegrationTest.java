@@ -1,0 +1,215 @@
+package com.wallet.boot;
+
+import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Date;
+
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.wallet.common.ErrorCode;
+import com.wallet.member.mapper.MemberMapper;
+
+@SpringBootTest(classes = {WalletApplication.class, ApiSecurityIntegrationTest.FixedClockConfiguration.class},
+    properties = "app.cors.allowed-origin=http://localhost:5173")
+class ApiSecurityIntegrationTest {
+    private static final String ALLOWED_ORIGIN = "http://localhost:5173";
+    private static final String SECRET = "access-token-test-key-for-security-integration";
+    private static final String PROTECTED_PATH = "/api/members/me";
+    private static final Instant NOW = Instant.parse("2026-12-14T00:00:00.001Z");
+    private static final long MEMBER_ID = 42L;
+
+    @Autowired
+    @Qualifier("springSecurityFilterChain")
+    private Filter securityFilterChain;
+
+    @MockitoBean
+    private MemberMapper memberMapper;
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "/api/auth/login", "/api/auth/logout", "/api/auth/token", "/api/auth/signup",
+        "/api/auth/signup/email-verifications", "/api/auth/signup/email-verifications/verify",
+        "/api/auth/password/reset-link", "/api/auth/password/verify-code", "/api/auth/password/resets", "/api/terms"
+    })
+    @DisplayName("공개 경로는 잘못된 토큰이 있어도 인증을 건너뛴다")
+    void authenticate_skipsPublicPaths(String path) throws Exception {
+        var request = new MockHttpServletRequest("POST", path);
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer malformed");
+
+        assertPasses(request);
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("OPTIONS 요청은 인증을 건너뛴다")
+    void authenticate_skipsOptions() throws Exception {
+        assertPasses(new MockHttpServletRequest("OPTIONS", PROTECTED_PATH));
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("API 밖의 요청과 ERROR 디스패치는 인증을 건너뛴다")
+    void authenticate_skipsOutsideApiRequests() throws Exception {
+        assertPasses(new MockHttpServletRequest("GET", "/outside"));
+
+        var errorDispatch = new MockHttpServletRequest("GET", PROTECTED_PATH);
+        errorDispatch.setDispatcherType(DispatcherType.ERROR);
+        assertPasses(errorDispatch);
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("공개 경로 뒤에 슬래시가 붙으면 인증을 요구한다")
+    void authenticate_rejectsMissingToken_whenPublicPathHasTrailingSlash() throws Exception {
+        assertError(filterError(new MockHttpServletRequest("POST", "/api/auth/login/")),
+            ErrorCode.ACCESS_TOKEN_INVALID);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"Basic token", "bearer token", "Bearer ", "Bearer   ", "Bearer malformed"})
+    @DisplayName("토큰이 없거나 잘못된 요청에는 ACCESS_TOKEN_INVALID를 반환한다")
+    void authenticate_rejectsMissingOrInvalidToken(String authorization) throws Exception {
+        var request = new MockHttpServletRequest("GET", PROTECTED_PATH);
+        if (authorization != null) {
+            request.addHeader(HttpHeaders.AUTHORIZATION, authorization);
+        }
+
+        assertError(filterError(request), ErrorCode.ACCESS_TOKEN_INVALID);
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("서명이 변조된 토큰에는 ACCESS_TOKEN_INVALID를 반환한다")
+    void authenticate_rejectsTamperedToken() throws Exception {
+        String validToken = token(Long.toString(MEMBER_ID), NOW.plusSeconds(60));
+        int signatureStart = validToken.lastIndexOf('.') + 1;
+        char replacement = validToken.charAt(signatureStart) == 'A' ? 'B' : 'A';
+        String tampered = validToken.substring(0, signatureStart) + replacement
+            + validToken.substring(signatureStart + 1);
+
+        assertError(filterError(bearer(tampered)), ErrorCode.ACCESS_TOKEN_INVALID);
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("회원 번호가 잘못된 토큰에는 ACCESS_TOKEN_INVALID를 반환한다")
+    void authenticate_rejectsInvalidMemberId() throws Exception {
+        assertError(filterError(bearer(token("not-a-member-id", NOW.plusSeconds(60)))),
+            ErrorCode.ACCESS_TOKEN_INVALID);
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("만료 1밀리초 뒤에는 ACCESS_TOKEN_EXPIRED를 반환한다")
+    void authenticate_rejectsTokenImmediatelyAfterExpiration() throws Exception {
+        var request = bearer(token(Long.toString(MEMBER_ID), NOW.minusMillis(1)));
+        request.addHeader(HttpHeaders.ORIGIN, ALLOWED_ORIGIN);
+
+        var response = filterError(request);
+
+        assertError(response, ErrorCode.ACCESS_TOKEN_EXPIRED);
+        assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo(ALLOWED_ORIGIN);
+        assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).isEqualTo("true");
+        assertThat(response.getHeader(HttpHeaders.VARY)).isEqualTo("Origin");
+        verifyNoInteractions(memberMapper);
+    }
+
+    @Test
+    @DisplayName("활성 회원의 번호를 기존 요청 속성에 설정한다")
+    void authenticate_setsMemberId_whenMemberIsActive() throws Exception {
+        when(memberMapper.findStatusById(MEMBER_ID)).thenReturn("ACTIVE");
+        var request = bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60)));
+
+        assertPasses(request);
+
+        assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isEqualTo(MEMBER_ID);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"SUSPENDED,MEMBER_SUSPENDED", "WITHDRAWN,MEMBER_WITHDRAWN", ",MEMBER_NOT_FOUND"})
+    @DisplayName("인증을 완료할 수 없는 회원에게 상태별 오류를 반환한다")
+    void authenticate_returnsErrorForMemberStatus(String status, ErrorCode errorCode) throws Exception {
+        when(memberMapper.findStatusById(MEMBER_ID)).thenReturn(status);
+
+        assertError(filterError(bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60)))), errorCode);
+    }
+
+    private void assertPasses(MockHttpServletRequest request) throws Exception {
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+        securityFilterChain.doFilter(request, response, chain);
+        assertThat(chain.getRequest()).isNotNull();
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    private MockHttpServletResponse filterError(MockHttpServletRequest request) throws Exception {
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+        securityFilterChain.doFilter(request, response, chain);
+        assertThat(chain.getRequest()).isNull();
+        assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isNull();
+        return response;
+    }
+
+    private static void assertError(MockHttpServletResponse response, ErrorCode errorCode) throws Exception {
+        assertThat(response.getStatus()).isEqualTo(errorCode.getStatus().value());
+        assertThat(response.getContentType()).isEqualTo("application/json;charset=UTF-8");
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(
+            "{\"success\":false,\"code\":\"" + errorCode.getCode() + "\",\"message\":\""
+                + errorCode.getMessage() + "\",\"data\":null}");
+        assertThat(response.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isNull();
+    }
+
+    private static MockHttpServletRequest bearer(String token) {
+        var request = new MockHttpServletRequest("GET", PROTECTED_PATH);
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        return request;
+    }
+
+    private static String token(String subject, Instant expiresAt) {
+        return Jwts.builder()
+            .setSubject(subject)
+            .setExpiration(Date.from(expiresAt))
+            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+            .compact();
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixedClockConfiguration {
+        @Bean
+        @Primary
+        JwtDecoder fixedJwtDecoder() {
+            return JwtDecoderConfiguration.createDecoder(SECRET, Clock.fixed(NOW, ZoneOffset.UTC));
+        }
+    }
+}
