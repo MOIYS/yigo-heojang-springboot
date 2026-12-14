@@ -2,6 +2,7 @@ package com.wallet.boot;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
 
 /**
@@ -13,7 +14,8 @@ import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfigu
 @SpringBootApplication(
     scanBasePackages = "com.wallet.boot",
     exclude = {
-        TransactionAutoConfiguration.class
+        TransactionAutoConfiguration.class,
+        SecurityFilterAutoConfiguration.class
     }
 )
 public class WalletApplication {

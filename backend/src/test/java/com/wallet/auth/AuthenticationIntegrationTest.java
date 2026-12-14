@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+import jakarta.servlet.Filter;
 import jakarta.servlet.http.Cookie;
 import javax.sql.DataSource;
 
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -31,7 +33,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
-import com.wallet.auth.filter.JwtAuthenticationFilter;
 import com.wallet.boot.WalletApplication;
 import com.wallet.common.util.Sha256Hasher;
 
@@ -55,7 +56,8 @@ class AuthenticationIntegrationTest {
     private DataSource dataSource;
 
     @Autowired
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
+    @Qualifier("springSecurityFilterChain")
+    private Filter securityFilterChain;
 
     @Autowired
     private Clock clock;
@@ -243,7 +245,7 @@ class AuthenticationIntegrationTest {
             Long.class
         );
         MockMvc authenticatedMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
-            .addFilter(jwtAuthenticationFilter, "/api/*")
+            .addFilter(securityFilterChain, "/api/*")
             .build();
 
         authenticatedMvc.perform(delete("/api/members/me")

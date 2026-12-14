@@ -2,8 +2,9 @@ package com.yigoheojang.testprobe;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.LocalDateTime;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +16,10 @@ import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -38,6 +42,7 @@ import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.http.converter.support.AllEncompassingFormHttpMessageConverter;
 import org.springframework.http.converter.xml.Jaxb2RootElementHttpMessageConverter;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -49,7 +54,6 @@ import org.springframework.web.filter.CharacterEncodingFilter;
 import org.springframework.web.filter.FormContentFilter;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
-import com.wallet.auth.filter.JwtAuthenticationFilter;
 import com.wallet.boot.WalletApplication;
 
 @AutoConfigureTestRestTemplate
@@ -81,26 +85,23 @@ class BootWebRuntimeContractIntegrationTest {
     private RequestMappingHandlerAdapter handlerAdapter;
 
     @Autowired
-    private JsonMapper objectMapper;
-
-    @Autowired
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
+    private JsonMapper jsonMapper;
 
     @Test
-    void autoConfiguredJsonMapperIsSharedByMvcAndJwtFilter() throws Exception {
+    void autoConfiguredJsonMapperIsSharedByMvcAndAuthenticationErrors() throws Exception {
         assertThat(applicationContext.getBeansOfType(WebMvcAutoConfiguration.class)).hasSize(1);
         assertThat(applicationContext.getBeansOfType(JsonMapper.class)).hasSize(1);
         assertThat(applicationContext.getBeansOfType(FormContentFilter.class)).isEmpty();
 
-        assertThat(objectMapper.isEnabled(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)).isFalse();
-        assertThat(objectMapper.isEnabled(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)).isFalse();
-        assertThat(objectMapper.isEnabled(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)).isFalse();
-        assertThat(objectMapper.isEnabled(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)).isTrue();
-        assertThat(objectMapper.isEnabled(DateTimeFeature.ONE_BASED_MONTHS)).isTrue();
-        assertThat(objectMapper.isEnabled(EnumFeature.READ_ENUMS_USING_TO_STRING)).isFalse();
-        assertThat(objectMapper.isEnabled(EnumFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse();
-        assertThat(objectMapper.isEnabled(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)).isFalse();
-        assertThat(objectMapper.isEnabled(MapperFeature.DEFAULT_VIEW_INCLUSION)).isFalse();
+        assertThat(jsonMapper.isEnabled(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)).isFalse();
+        assertThat(jsonMapper.isEnabled(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)).isFalse();
+        assertThat(jsonMapper.isEnabled(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)).isFalse();
+        assertThat(jsonMapper.isEnabled(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)).isTrue();
+        assertThat(jsonMapper.isEnabled(DateTimeFeature.ONE_BASED_MONTHS)).isTrue();
+        assertThat(jsonMapper.isEnabled(EnumFeature.READ_ENUMS_USING_TO_STRING)).isFalse();
+        assertThat(jsonMapper.isEnabled(EnumFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse();
+        assertThat(jsonMapper.isEnabled(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)).isFalse();
+        assertThat(jsonMapper.isEnabled(MapperFeature.DEFAULT_VIEW_INCLUSION)).isFalse();
 
         assertThat(handlerAdapter.getMessageConverters()).<Class<?>>extracting(Object::getClass).containsExactly(
             ByteArrayHttpMessageConverter.class,
@@ -123,14 +124,15 @@ class BootWebRuntimeContractIntegrationTest {
 
         assertThat(jacksonConverters).hasSize(1);
         assertThat(jacksonConverters)
-            .allSatisfy(converter -> assertThat(converter.getMapper()).isSameAs(objectMapper));
-        assertThat(ReflectionTestUtils.getField(jwtAuthenticationFilter, "objectMapper"))
-            .isSameAs(objectMapper);
+            .allSatisfy(converter -> assertThat(converter.getMapper()).isSameAs(jsonMapper));
+        Object errorWriter = applicationContext.getBean("authenticationErrorWriter");
+        assertThat(ReflectionTestUtils.getField(errorWriter, "jsonMapper"))
+            .isSameAs(jsonMapper);
 
         ResponseEntity<String> response = restTemplate.getForEntity("/test-only/date", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isEqualTo("{\"value\":[2026,10,26,12,34,56]}");
-        assertThat(objectMapper.writeValueAsString(Map.of(
+        assertThat(jsonMapper.writeValueAsString(Map.of(
             "value", LocalDateTime.of(2026, 10, 26, 12, 34, 56)
         ))).isEqualTo(response.getBody());
     }
@@ -139,19 +141,57 @@ class BootWebRuntimeContractIntegrationTest {
     void servletContainerRegistersEachFilterExactlyOnce() {
         Map<String, ? extends FilterRegistration> registrations = servletContext.getFilterRegistrations();
 
-        assertThat(registrations).containsKeys("encodingFilter", "jwtAuthenticationFilter");
+        assertThat(registrations).containsKeys("encodingFilter", "springSecurityFilterChain")
+            .doesNotContainKey("jwtAuthenticationFilter");
+        assertThat(applicationContext.getBeansOfType(UserDetailsService.class)).isEmpty();
         assertThat(registrations.values())
             .filteredOn(registration ->
                 CharacterEncodingFilter.class.getName().equals(registration.getClassName()))
             .hasSize(1);
         assertThat(registrations.values())
             .filteredOn(registration ->
-                JwtAuthenticationFilter.class.getName().equals(registration.getClassName()))
+                registration.getClassName().contains("DelegatingFilterProxy"))
             .hasSize(1);
         assertThat(registrations.get("encodingFilter").getUrlPatternMappings())
             .containsExactly("/*");
-        assertThat(registrations.get("jwtAuthenticationFilter").getUrlPatternMappings())
+        assertThat(registrations.get("springSecurityFilterChain").getUrlPatternMappings())
             .containsExactly("/api/*");
+    }
+
+    @Test
+    @DisplayName("공개 약관 API의 일반 경로에는 인증 없이 접근할 수 있다")
+    void getTerms_allowsPublicPath() {
+        var response = restTemplate.getForEntity("/api/terms", String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/terms;probe=1", "/api/terms%3Bprobe=1"})
+    @DisplayName("공개 약관 API의 경로에 세미콜론이 포함되면 400을 반환한다")
+    void getTerms_rejectsPathParameter(String path) {
+        URI uri = URI.create(restTemplate.getRootUri() + path);
+        var response = restTemplate.getForEntity(uri, String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getHeaders().getContentType()).isNotNull()
+            .matches(MediaType.APPLICATION_JSON::isCompatibleWith);
+        assertThat(response.getBody()).isNotNull();
+        var error = jsonMapper.readTree(response.getBody());
+        assertThat(error.path("status").asInt()).isEqualTo(400);
+        assertThat(error.path("error").asString()).isEqualTo("Bad Request");
+        assertThat(error.path("path").asString()).isEqualTo(path);
+    }
+
+    @Test
+    @DisplayName("preflight의 Allow 헤더에는 기존 지원 메서드가 포함된다")
+    void preflight_keepsServletAllowHeader() {
+        var response = preflight("/api/terms", frontendOrigin);
+
+        assertThat(response.getHeaders().getAllow()).containsExactlyInAnyOrder(
+            HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST, HttpMethod.PUT,
+            HttpMethod.DELETE, HttpMethod.OPTIONS, HttpMethod.PATCH
+        );
     }
 
     @Test
