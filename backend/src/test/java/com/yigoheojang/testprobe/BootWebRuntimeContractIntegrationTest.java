@@ -1,7 +1,9 @@
 package com.yigoheojang.testprobe;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -10,6 +12,8 @@ import java.util.Map;
 
 import jakarta.servlet.FilterRegistration;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
@@ -24,8 +28,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.error.ErrorPage;
+import org.springframework.boot.web.error.ErrorPageRegistrar;
+import org.springframework.boot.web.servlet.RegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -43,6 +51,8 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.http.converter.support.AllEncompassingFormHttpMessageConverter;
 import org.springframework.http.converter.xml.Jaxb2RootElementHttpMessageConverter;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.web.firewall.FirewalledRequest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -53,8 +63,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.CharacterEncodingFilter;
 import org.springframework.web.filter.FormContentFilter;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
+import org.springframework.web.util.WebUtils;
 
+import com.wallet.auth.jwt.JwtTokenProvider;
 import com.wallet.boot.WalletApplication;
+import com.wallet.member.domain.Member;
+import com.wallet.member.mapper.MemberMapper;
 
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
@@ -86,6 +100,12 @@ class BootWebRuntimeContractIntegrationTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    @MockitoBean
+    private MemberMapper memberMapper;
 
     @Test
     void autoConfiguredJsonMapperIsSharedByMvcAndAuthenticationErrors() throws Exception {
@@ -143,6 +163,7 @@ class BootWebRuntimeContractIntegrationTest {
 
         assertThat(registrations).containsKeys("encodingFilter", "springSecurityFilterChain")
             .doesNotContainKey("jwtAuthenticationFilter");
+        assertThat(applicationContext.getBeansOfType(SecurityFilterAutoConfiguration.class)).hasSize(1);
         assertThat(applicationContext.getBeansOfType(UserDetailsService.class)).isEmpty();
         assertThat(registrations.values())
             .filteredOn(registration ->
@@ -155,7 +176,9 @@ class BootWebRuntimeContractIntegrationTest {
         assertThat(registrations.get("encodingFilter").getUrlPatternMappings())
             .containsExactly("/*");
         assertThat(registrations.get("springSecurityFilterChain").getUrlPatternMappings())
-            .containsExactly("/api/*");
+            .containsExactly("/*");
+        assertThat(applicationContext.getBean("securityFilterChainRegistration", RegistrationBean.class).getOrder())
+            .isGreaterThan(applicationContext.getBean("encodingFilterRegistration", RegistrationBean.class).getOrder());
     }
 
     @Test
@@ -184,14 +207,11 @@ class BootWebRuntimeContractIntegrationTest {
     }
 
     @Test
-    @DisplayName("preflight의 Allow 헤더에는 기존 지원 메서드가 포함된다")
-    void preflight_keepsServletAllowHeader() {
+    @DisplayName("CORS 필터에서 종료된 preflight에는 서블릿 Allow 헤더가 없다")
+    void preflight_omitsServletAllowHeader() {
         var response = preflight("/api/terms", frontendOrigin);
 
-        assertThat(response.getHeaders().getAllow()).containsExactlyInAnyOrder(
-            HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST, HttpMethod.PUT,
-            HttpMethod.DELETE, HttpMethod.OPTIONS, HttpMethod.PATCH
-        );
+        assertThat(response.getHeaders().getFirst(HttpHeaders.ALLOW)).isNull();
     }
 
     @Test
@@ -228,6 +248,68 @@ class BootWebRuntimeContractIntegrationTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isNull();
+    }
+
+    @Test
+    @DisplayName("허용 Origin의 카드 조회에 토큰이 없으면 CORS 헤더와 함께 401을 반환한다")
+    void getUserCards_returnsUnauthorized_whenTokenIsMissing() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin(frontendOrigin);
+
+        var response = restTemplate.exchange("/api/user-cards", HttpMethod.GET,
+            new HttpEntity<>(headers), String.class);
+
+        assertErrorResponse(response, HttpStatus.UNAUTHORIZED, "ACCESS_TOKEN_INVALID", "유효하지 않은 엑세스 토큰입니다.");
+        assertAllowedOrigin(response);
+    }
+
+    @Test
+    @DisplayName("비허용 Origin의 일반 카드 조회는 403을 반환한다")
+    void getUserCards_returnsForbidden_whenOriginIsUnallowed() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin("https://unallowed.example.invalid");
+
+        var response = restTemplate.exchange("/api/user-cards", HttpMethod.GET,
+            new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isNull();
+    }
+
+    @Test
+    @DisplayName("유효한 토큰으로 미매칭 API를 요청하면 404를 반환한다")
+    void getApi_returnsNotFound_whenPathIsUnmapped() {
+        var response = restTemplate.exchange("/api/not-found", HttpMethod.GET,
+            new HttpEntity<>(activeMemberAuthorization()), String.class);
+
+        assertErrorResponse(response, HttpStatus.NOT_FOUND, "NOT_FOUND", "요청한 리소스를 찾을 수 없습니다.");
+    }
+
+    @Test
+    @DisplayName("허용 Origin과 유효한 토큰으로 미지원 메서드를 요청하면 405를 반환한다")
+    void postMember_returnsMethodNotAllowed() {
+        HttpHeaders headers = activeMemberAuthorization();
+        headers.setOrigin(frontendOrigin);
+
+        var response = restTemplate.exchange("/api/members/me", HttpMethod.POST,
+            new HttpEntity<>(headers), String.class);
+
+        assertErrorResponse(response, HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.");
+        assertThat(response.getHeaders().getAllow())
+            .containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.PATCH, HttpMethod.DELETE);
+        assertAllowedOrigin(response);
+    }
+
+    @Test
+    @DisplayName("API 경로로 전달된 ERROR 디스패치는 인증 없이 오류 응답을 반환한다")
+    void errorDispatch_reachesApiErrorHandler() {
+        var directRequest = restTemplate.getForEntity("/api/test-only/error-page", String.class);
+        var errorDispatch = restTemplate.getForEntity("/test-only/send-error", String.class);
+
+        assertThat(directRequest.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(errorDispatch.getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(errorDispatch.getBody()).isEqualTo("ERROR");
+        assertThat(errorDispatch.getHeaders().getFirst("Test-Firewalled-Request")).isEqualTo("true");
     }
 
     @Test
@@ -356,6 +438,21 @@ class BootWebRuntimeContractIntegrationTest {
         );
     }
 
+    private HttpHeaders activeMemberAuthorization() {
+        long memberId = 42L;
+        when(memberMapper.findStatusById(memberId)).thenReturn("ACTIVE");
+        Member member = Member.createSignupMember("test@example.com", "encoded-password", "회원", "별명");
+        ReflectionTestUtils.setField(member, "memberId", memberId);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(jwtTokenProvider.createAccessToken(member));
+        return headers;
+    }
+
+    private void assertAllowedOrigin(ResponseEntity<String> response) {
+        assertThat(response.getHeaders().get(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).containsExactly(frontendOrigin);
+        assertThat(response.getHeaders().get(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).containsExactly("true");
+    }
+
     private void assertErrorResponse(
         ResponseEntity<String> response,
         HttpStatus status,
@@ -376,6 +473,11 @@ class BootWebRuntimeContractIntegrationTest {
         TestProbeController testProbeController() {
             return new TestProbeController();
         }
+
+        @Bean
+        ErrorPageRegistrar testErrorPage() {
+            return registry -> registry.addErrorPages(new ErrorPage(HttpStatus.GONE, "/api/test-only/error-page"));
+        }
     }
 
     @RestController
@@ -394,6 +496,19 @@ class BootWebRuntimeContractIntegrationTest {
         @GetMapping("/test-only/unexpected-error")
         void unexpectedError() {
             throw new IllegalStateException("test-only unexpected error");
+        }
+
+        @GetMapping("/test-only/send-error")
+        void sendError(HttpServletResponse response) throws IOException {
+            response.sendError(HttpStatus.GONE.value());
+        }
+
+        @GetMapping("/api/test-only/error-page")
+        ResponseEntity<String> errorPage(HttpServletRequest request) {
+            boolean firewalled = WebUtils.getNativeRequest(request, FirewalledRequest.class) != null;
+            return ResponseEntity.status(HttpStatus.GONE)
+                .header("Test-Firewalled-Request", Boolean.toString(firewalled))
+                .body(request.getDispatcherType().name());
         }
 
         @PostMapping(
