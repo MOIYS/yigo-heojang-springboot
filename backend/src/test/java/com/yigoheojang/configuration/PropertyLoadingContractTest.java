@@ -10,6 +10,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -75,8 +76,9 @@ class PropertyLoadingContractTest {
     }
 
     @Test
-    void blankAndShortExternalSecretsStillFailStartup() throws Exception {
-        for (String invalid : List.of("", "too-short")) {
+    @DisplayName("공백 또는 32바이트 미만의 외부 Secret이면 컨텍스트 기동에 실패한다")
+    void refresh_rejectsBlankOrShortExternalSecrets() throws Exception {
+        for (String invalid : List.of("", "too-short", "x".repeat(31))) {
             var environment = accessTokenSecret().withProperty("JWT_ACCESS_TOKEN_SECRET", invalid);
             try (var context = context(environment, false, JwtTokenProvider.class)) {
                 assertThatThrownBy(context::refresh)
