@@ -4,12 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Set;
 
 import javax.crypto.SecretKey;
 
-import com.nimbusds.jose.JWSAlgorithm;
 import io.jsonwebtoken.security.Keys;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -34,26 +32,12 @@ class JwtDecoderConfiguration {
     static JwtDecoder createDecoder(String secret, Clock clock) {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         SecretKey signingKey = Keys.hmacShaKeyFor(keyBytes);
-        Set<JWSAlgorithm> algorithms = allowedAlgorithms(keyBytes.length);
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(signingKey)
-            .jwtProcessorCustomizer(processor -> processor.setJWSKeySelector((header, context) ->
-                algorithms.contains(header.getAlgorithm()) ? List.of(signingKey) : List.of()
-            ))
+            .macAlgorithm(MacAlgorithm.HS256)
             .build();
         decoder.setJwtValidator(jwt -> validateClaims(jwt, clock.instant()));
         return decoder;
-    }
-
-    private static Set<JWSAlgorithm> allowedAlgorithms(int keyBytes) {
-        // 기존 검증은 키 길이를 충족하는 모든 HMAC 알고리즘을 허용했다.
-        if (keyBytes >= 64) {
-            return Set.of(JWSAlgorithm.HS256, JWSAlgorithm.HS384, JWSAlgorithm.HS512);
-        }
-        if (keyBytes >= 48) {
-            return Set.of(JWSAlgorithm.HS256, JWSAlgorithm.HS384);
-        }
-        return Set.of(JWSAlgorithm.HS256);
     }
 
     private static OAuth2TokenValidatorResult validateClaims(Jwt jwt, Instant now) {

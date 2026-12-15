@@ -8,6 +8,7 @@ import javax.crypto.SecretKey;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.WeakKeyException;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,7 +54,7 @@ public class JwtTokenProvider {
             .claim("name", member.getName())
             .setIssuedAt(now)
             .setExpiration(expiry)
-            .signWith(accessSigningKey)
+            .signWith(accessSigningKey, SignatureAlgorithm.HS256)
             .compact();
     }
 

@@ -15,15 +15,19 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -43,6 +47,7 @@ import com.wallet.member.mapper.MemberMapper;
 class ApiSecurityIntegrationTest {
     private static final String ALLOWED_ORIGIN = "http://localhost:5173";
     private static final String SECRET = "access-token-test-key-for-security-integration";
+    private static final String SECRET_64_BYTES = SECRET + "-long-hmac-fixture";
     private static final String PROTECTED_PATH = "/api/members/me";
     private static final Instant NOW = Instant.parse("2026-12-14T00:00:00.001Z");
     private static final long MEMBER_ID = 42L;
@@ -166,7 +171,43 @@ class ApiSecurityIntegrationTest {
         assertError(filterError(bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60)))), errorCode);
     }
 
+    @Nested
+    @SpringBootTest(classes = {WalletApplication.class, FixedClockConfiguration.class}, properties = {
+        "app.cors.allowed-origin=" + ALLOWED_ORIGIN, "test.jwt.decoder-secret=" + SECRET_64_BYTES
+    })
+    class HmacAlgorithmRejection {
+        @Autowired
+        @Qualifier("springSecurityFilterChain")
+        private Filter securityFilterChain;
+
+        @Test
+        @DisplayName("64바이트 키의 HS256 토큰으로 인증한 활성 회원의 번호를 요청 속성에 설정한다")
+        void authenticate_setsMemberId_whenActiveMemberUsesHs256Token(@Autowired MemberMapper memberMapper)
+            throws Exception {
+            when(memberMapper.findStatusById(MEMBER_ID)).thenReturn("ACTIVE");
+            var request = bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60), SECRET_64_BYTES,
+                SignatureAlgorithm.HS256));
+
+            assertPasses(securityFilterChain, request);
+
+            assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isEqualTo(MEMBER_ID);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SignatureAlgorithm.class, names = {"HS384", "HS512"})
+        @DisplayName("64바이트 키의 HS384·HS512 토큰에 401 ACCESS_TOKEN_INVALID를 반환한다")
+        void authenticate_rejectsToken_whenAlgorithmIsNotHs256(SignatureAlgorithm algorithm) throws Exception {
+            String token = token(Long.toString(MEMBER_ID), NOW.plusSeconds(60), SECRET_64_BYTES, algorithm);
+
+            assertError(filterError(securityFilterChain, bearer(token)), ErrorCode.ACCESS_TOKEN_INVALID);
+        }
+    }
+
     private void assertPasses(MockHttpServletRequest request) throws Exception {
+        assertPasses(securityFilterChain, request);
+    }
+
+    private static void assertPasses(Filter securityFilterChain, MockHttpServletRequest request) throws Exception {
         var response = new MockHttpServletResponse();
         var chain = new MockFilterChain();
         securityFilterChain.doFilter(request, response, chain);
@@ -175,6 +216,11 @@ class ApiSecurityIntegrationTest {
     }
 
     private MockHttpServletResponse filterError(MockHttpServletRequest request) throws Exception {
+        return filterError(securityFilterChain, request);
+    }
+
+    private static MockHttpServletResponse filterError(Filter securityFilterChain, MockHttpServletRequest request)
+        throws Exception {
         var response = new MockHttpServletResponse();
         var chain = new MockFilterChain();
         securityFilterChain.doFilter(request, response, chain);
@@ -199,10 +245,14 @@ class ApiSecurityIntegrationTest {
     }
 
     private static String token(String subject, Instant expiresAt) {
+        return token(subject, expiresAt, SECRET, SignatureAlgorithm.HS256);
+    }
+
+    private static String token(String subject, Instant expiresAt, String secret, SignatureAlgorithm algorithm) {
         return Jwts.builder()
             .setSubject(subject)
             .setExpiration(Date.from(expiresAt))
-            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+            .signWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)), algorithm)
             .compact();
     }
 
@@ -210,8 +260,8 @@ class ApiSecurityIntegrationTest {
     static class FixedClockConfiguration {
         @Bean
         @Primary
-        JwtDecoder fixedJwtDecoder() {
-            return JwtDecoderConfiguration.createDecoder(SECRET, Clock.fixed(NOW, ZoneOffset.UTC));
+        JwtDecoder fixedJwtDecoder(@Value("${test.jwt.decoder-secret:" + SECRET + "}") String secret) {
+            return JwtDecoderConfiguration.createDecoder(secret, Clock.fixed(NOW, ZoneOffset.UTC));
         }
     }
 }

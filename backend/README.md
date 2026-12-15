@@ -37,7 +37,7 @@ Docker Compose는 `.env`에서 다음 값을 읽습니다.
 | `REDIS_PASSWORD` | Redis 비밀번호 |
 | `JWT_ACCESS_TOKEN_SECRET` | Access Token 서명 키 |
 
-JWT Access Token Secret은 32바이트 이상의 값이어야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
+JWT Access Token은 HS256으로 서명하고 검증합니다. Secret은 UTF-8 기준 최소 32바이트여야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
 
 로컬 JAR에서는 DB·Redis 호스트로 `localhost`를 사용하고, Docker Compose에서는 각각 `mysql`, `redis`를 사용합니다.
 
