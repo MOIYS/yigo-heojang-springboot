@@ -140,7 +140,9 @@ class ApiSecurityIntegrationTest {
         assertError(response, ErrorCode.ACCESS_TOKEN_EXPIRED);
         assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).isEqualTo(ALLOWED_ORIGIN);
         assertThat(response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).isEqualTo("true");
-        assertThat(response.getHeader(HttpHeaders.VARY)).isEqualTo("Origin");
+        assertThat(response.getHeaders(HttpHeaders.VARY)).containsExactlyInAnyOrder(
+            HttpHeaders.ORIGIN, HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS
+        );
         verifyNoInteractions(memberMapper);
     }
 

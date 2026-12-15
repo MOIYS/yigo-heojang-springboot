@@ -1,6 +1,7 @@
 package com.wallet.boot;
 
 import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
+import static org.springframework.security.config.Customizer.withDefaults;
 
 import java.io.IOException;
 import java.util.List;
@@ -57,11 +58,11 @@ class ApiSecurityConfiguration {
         HttpSecurity http, JwtDecoder decoder, MemberMapper memberMapper, AuthenticationErrorWriter errors
     ) throws Exception {
         AuthenticationEntryPoint entryPoint =
-            (request, response, exception) -> errors.write(request, response, authenticationError(exception));
+            (request, response, exception) -> errors.write(response, authenticationError(exception));
 
         http.securityMatcher(ApiSecurityConfiguration::isApiRequest)
             .csrf(AbstractHttpConfigurer::disable)
-            .cors(AbstractHttpConfigurer::disable)
+            .cors(withDefaults())
             .headers(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
@@ -147,7 +148,7 @@ class ApiSecurityConfiguration {
                 case "WITHDRAWN" -> ErrorCode.MEMBER_WITHDRAWN;
                 default -> ErrorCode.MEMBER_SUSPENDED;
             };
-            errors.write(request, response, errorCode);
+            errors.write(response, errorCode);
         }
     }
 }

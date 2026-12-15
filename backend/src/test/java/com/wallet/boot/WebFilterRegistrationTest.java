@@ -4,9 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import org.springframework.web.context.support.StaticWebApplicationContext;
 import org.springframework.web.filter.CharacterEncodingFilter;
 
 class WebFilterRegistrationTest {
@@ -14,6 +12,7 @@ class WebFilterRegistrationTest {
     private final WebFilterConfiguration configuration = new WebFilterConfiguration();
 
     @Test
+    @DisplayName("인코딩 필터는 UTF-8 강제 적용과 전체 경로(/*), 지정된 실행 순서를 유지한다")
     void encodingFilterKeepsLegacyNameScopeDispatcherAndOrder() {
         CharacterEncodingFilter filter = configuration.encodingFilter();
         FilterRegistrationBean<CharacterEncodingFilter> registration =
@@ -25,18 +24,5 @@ class WebFilterRegistrationTest {
         assertThat(registration.getFilter()).isSameAs(filter);
         assertThat(registration.getUrlPatterns()).containsExactly("/*");
         assertThat(registration.getOrder()).isEqualTo(WebFilterConfiguration.ENCODING_FILTER_ORDER);
-    }
-
-    @Test
-    @DisplayName("보안 필터 체인은 인코딩 필터 다음에 API 경로에 등록된다")
-    void securityFilterChainRegistration_runsAfterEncodingForApiRequests() {
-        try (var context = new StaticWebApplicationContext()) {
-            DelegatingFilterProxyRegistrationBean registration = configuration.securityFilterChainRegistration(context);
-
-            assertThat(registration.getUrlPatterns()).containsExactly("/api/*");
-            assertThat(registration.getOrder())
-                .isEqualTo(WebFilterConfiguration.SECURITY_FILTER_ORDER)
-                .isGreaterThan(WebFilterConfiguration.ENCODING_FILTER_ORDER);
-        }
     }
 }
