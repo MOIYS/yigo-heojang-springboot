@@ -187,6 +187,17 @@ class BootWebRuntimeContractIntegrationTest {
         var response = restTemplate.getForEntity("/api/terms", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertDefaultSecurityHeaders(response.getHeaders());
+    }
+
+    @Test
+    @DisplayName("인증된 회원의 탈퇴 약관 조회 응답에 기본 보안 헤더가 포함된다")
+    void getWithdrawalTerms_writesSecurityHeaders_whenMemberIsActive() {
+        var response = restTemplate.exchange("/api/members/me/withdrawal-terms", HttpMethod.GET,
+            new HttpEntity<>(activeMemberAuthorization()), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertDefaultSecurityHeaders(response.getHeaders());
     }
 
     @ParameterizedTest
@@ -229,6 +240,7 @@ class BootWebRuntimeContractIntegrationTest {
             .containsExactlyInAnyOrder("Authorization", "Content-Type");
         assertThat(response.getHeaders().getAccessControlAllowCredentials()).isTrue();
         assertThat(response.getHeaders().getAccessControlMaxAge()).isEqualTo(1800);
+        assertDefaultSecurityHeaders(response.getHeaders());
 
         ResponseEntity<String> trailingSlashResponse = restTemplate.getForEntity(
             "/test-only/date/",
@@ -261,6 +273,7 @@ class BootWebRuntimeContractIntegrationTest {
 
         assertErrorResponse(response, HttpStatus.UNAUTHORIZED, "ACCESS_TOKEN_INVALID", "유효하지 않은 엑세스 토큰입니다.");
         assertAllowedOrigin(response);
+        assertDefaultSecurityHeaders(response.getHeaders());
     }
 
     @Test
@@ -283,6 +296,7 @@ class BootWebRuntimeContractIntegrationTest {
             new HttpEntity<>(activeMemberAuthorization()), String.class);
 
         assertErrorResponse(response, HttpStatus.NOT_FOUND, "NOT_FOUND", "요청한 리소스를 찾을 수 없습니다.");
+        assertDefaultSecurityHeaders(response.getHeaders());
     }
 
     @Test
@@ -298,6 +312,7 @@ class BootWebRuntimeContractIntegrationTest {
         assertThat(response.getHeaders().getAllow())
             .containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.PATCH, HttpMethod.DELETE);
         assertAllowedOrigin(response);
+        assertDefaultSecurityHeaders(response.getHeaders());
     }
 
     @Test
@@ -328,6 +343,10 @@ class BootWebRuntimeContractIntegrationTest {
                 + "\"message\":\"유효하지 않은 엑세스 토큰입니다.\",\"data\":null}"
         );
         assertThat(nonApiResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(List.of(
+            HttpHeaders.CACHE_CONTROL, HttpHeaders.PRAGMA, HttpHeaders.EXPIRES,
+            "X-Content-Type-Options", "X-Frame-Options", "X-XSS-Protection", "Strict-Transport-Security"
+        )).allSatisfy(name -> assertThat(nonApiResponse.getHeaders().getFirst(name)).isNull());
     }
 
     @Test
@@ -451,6 +470,17 @@ class BootWebRuntimeContractIntegrationTest {
     private void assertAllowedOrigin(ResponseEntity<String> response) {
         assertThat(response.getHeaders().get(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)).containsExactly(frontendOrigin);
         assertThat(response.getHeaders().get(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS)).containsExactly("true");
+    }
+
+    private static void assertDefaultSecurityHeaders(HttpHeaders headers) {
+        assertThat(headers.getFirst(HttpHeaders.CACHE_CONTROL))
+            .isEqualTo("no-cache, no-store, max-age=0, must-revalidate");
+        assertThat(headers.getFirst(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
+        assertThat(headers.getFirst(HttpHeaders.EXPIRES)).isEqualTo("0");
+        assertThat(headers.getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(headers.getFirst("X-Frame-Options")).isEqualTo("DENY");
+        assertThat(headers.getFirst("X-XSS-Protection")).isEqualTo("0");
+        assertThat(headers.getFirst("Strict-Transport-Security")).isNull();
     }
 
     private void assertErrorResponse(

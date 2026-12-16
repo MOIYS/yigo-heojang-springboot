@@ -49,6 +49,7 @@ class ApiSecurityIntegrationTest {
     private static final String SECRET = "access-token-test-key-for-security-integration";
     private static final String SECRET_64_BYTES = SECRET + "-long-hmac-fixture";
     private static final String PROTECTED_PATH = "/api/members/me";
+    private static final String HSTS_HEADER = "Strict-Transport-Security";
     private static final Instant NOW = Instant.parse("2026-12-14T00:00:00.001Z");
     private static final long MEMBER_ID = 42L;
 
@@ -171,6 +172,44 @@ class ApiSecurityIntegrationTest {
         assertError(filterError(bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60)))), errorCode);
     }
 
+    @Test
+    @DisplayName("정지 회원의 403 응답에 기본 보안 헤더가 포함된다")
+    void authenticate_writesSecurityHeaders_whenMemberIsSuspended() throws Exception {
+        when(memberMapper.findStatusById(MEMBER_ID)).thenReturn("SUSPENDED");
+
+        var response = filterError(bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60))));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL))
+            .isEqualTo("no-cache, no-store, max-age=0, must-revalidate");
+        assertThat(response.getHeader(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
+        assertThat(response.getHeader(HttpHeaders.EXPIRES)).isEqualTo("0");
+        assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeader("X-Frame-Options")).isEqualTo("DENY");
+        assertThat(response.getHeader("X-XSS-Protection")).isEqualTo("0");
+        assertThat(response.getHeader(HSTS_HEADER)).isNull();
+    }
+
+    @Test
+    @DisplayName("HTTP 요청의 응답에는 HSTS 헤더가 없다")
+    void filter_omitsHsts_whenRequestIsInsecure() throws Exception {
+        var response = assertPasses(new MockHttpServletRequest("GET", "/api/terms"));
+
+        assertThat(response.getHeader(HSTS_HEADER)).isNull();
+    }
+
+    @Test
+    @DisplayName("보안 연결 요청의 응답에 기본 HSTS 헤더가 포함된다")
+    void filter_writesHsts_whenRequestIsSecure() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/terms");
+        request.setScheme("https");
+        request.setSecure(true);
+
+        var response = assertPasses(request);
+
+        assertThat(response.getHeader(HSTS_HEADER)).isEqualTo("max-age=31536000 ; includeSubDomains");
+    }
+
     @Nested
     @SpringBootTest(classes = {WalletApplication.class, FixedClockConfiguration.class}, properties = {
         "app.cors.allowed-origin=" + ALLOWED_ORIGIN, "test.jwt.decoder-secret=" + SECRET_64_BYTES
@@ -203,16 +242,18 @@ class ApiSecurityIntegrationTest {
         }
     }
 
-    private void assertPasses(MockHttpServletRequest request) throws Exception {
-        assertPasses(securityFilterChain, request);
+    private MockHttpServletResponse assertPasses(MockHttpServletRequest request) throws Exception {
+        return assertPasses(securityFilterChain, request);
     }
 
-    private static void assertPasses(Filter securityFilterChain, MockHttpServletRequest request) throws Exception {
+    private static MockHttpServletResponse assertPasses(Filter securityFilterChain, MockHttpServletRequest request)
+        throws Exception {
         var response = new MockHttpServletResponse();
         var chain = new MockFilterChain();
         securityFilterChain.doFilter(request, response, chain);
         assertThat(chain.getRequest()).isNotNull();
         assertThat(response.getStatus()).isEqualTo(200);
+        return response;
     }
 
     private MockHttpServletResponse filterError(MockHttpServletRequest request) throws Exception {

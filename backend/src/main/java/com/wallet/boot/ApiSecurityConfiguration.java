@@ -63,7 +63,6 @@ class ApiSecurityConfiguration {
         http.securityMatcher(ApiSecurityConfiguration::isApiRequest)
             .csrf(AbstractHttpConfigurer::disable)
             .cors(withDefaults())
-            .headers(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
             .logout(AbstractHttpConfigurer::disable)
