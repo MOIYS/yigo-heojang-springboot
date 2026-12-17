@@ -1,6 +1,5 @@
 package com.wallet.boot;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
 import static org.springframework.security.config.Customizer.withDefaults;
 
 import java.io.IOException;
@@ -22,6 +21,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
@@ -33,6 +33,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ErrorCode;
 import com.wallet.member.mapper.MemberMapper;
 
@@ -129,7 +130,8 @@ class ApiSecurityConfiguration {
         protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain
         ) throws ServletException, IOException {
-            if (!(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt)) {
+            SecurityContext context = SecurityContextHolder.getContext();
+            if (!(context.getAuthentication() instanceof JwtAuthenticationToken jwt)) {
                 chain.doFilter(request, response);
                 return;
             }
@@ -137,7 +139,10 @@ class ApiSecurityConfiguration {
             long memberId = Long.parseLong(jwt.getToken().getSubject());
             String status = memberMapper.findStatusById(memberId);
             if ("ACTIVE".equals(status)) {
-                request.setAttribute(AUTHENTICATED_MEMBER_ID, memberId);
+                var authentication = new JwtAuthenticationToken(jwt.getToken(), new AuthenticatedMember(memberId),
+                    jwt.getAuthorities());
+                authentication.setDetails(jwt.getDetails());
+                context.setAuthentication(authentication);
                 chain.doFilter(request, response);
                 return;
             }

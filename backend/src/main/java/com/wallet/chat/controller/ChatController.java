@@ -1,21 +1,20 @@
 package com.wallet.chat.controller;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.chat.dto.ChatRequest;
 import com.wallet.chat.dto.ChatResponse;
 import com.wallet.chat.service.ChatService;
 import com.wallet.common.ApiResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
-
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
 
 /**
  * 챗봇 질의 API.
@@ -43,12 +42,12 @@ public class ChatController {
      */
     @PostMapping
     public ResponseEntity<ApiResponse<ChatResponse>> ask(
-            @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId,
+            @AuthenticationPrincipal AuthenticatedMember member,
             // 챗봇이 이 서버의 엔진 API를 다시 호출할 때 쓰도록 원본 토큰을 그대로 넘긴다.
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @Valid @RequestBody ChatRequest request) {
 
-        ChatResponse response = chatService.ask(memberId, request, authorization);
+        ChatResponse response = chatService.ask(member.memberId(), request, authorization);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

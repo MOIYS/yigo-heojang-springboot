@@ -1,6 +1,5 @@
 package com.wallet.boot;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -36,9 +35,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ErrorCode;
 import com.wallet.member.mapper.MemberMapper;
 
@@ -153,14 +154,12 @@ class ApiSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("활성 회원의 번호를 기존 요청 속성에 설정한다")
-    void authenticate_setsMemberId_whenMemberIsActive() throws Exception {
+    @DisplayName("활성 회원의 번호를 인증 principal에 설정한다")
+    void authenticate_setsMemberPrincipal_whenMemberIsActive() throws Exception {
         when(memberMapper.findStatusById(MEMBER_ID)).thenReturn("ACTIVE");
         var request = bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60)));
 
-        assertPasses(request);
-
-        assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isEqualTo(MEMBER_ID);
+        assertPasses(securityFilterChain, request, ApiSecurityIntegrationTest::assertMemberPrincipal);
     }
 
     @ParameterizedTest
@@ -220,16 +219,14 @@ class ApiSecurityIntegrationTest {
         private Filter securityFilterChain;
 
         @Test
-        @DisplayName("64바이트 키의 HS256 토큰으로 인증한 활성 회원의 번호를 요청 속성에 설정한다")
-        void authenticate_setsMemberId_whenActiveMemberUsesHs256Token(@Autowired MemberMapper memberMapper)
+        @DisplayName("64바이트 키의 HS256 토큰으로 인증한 활성 회원의 번호를 인증 principal에 설정한다")
+        void authenticate_setsMemberPrincipal_whenActiveMemberUsesHs256Token(@Autowired MemberMapper memberMapper)
             throws Exception {
             when(memberMapper.findStatusById(MEMBER_ID)).thenReturn("ACTIVE");
             var request = bearer(token(Long.toString(MEMBER_ID), NOW.plusSeconds(60), SECRET_64_BYTES,
                 SignatureAlgorithm.HS256));
 
-            assertPasses(securityFilterChain, request);
-
-            assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isEqualTo(MEMBER_ID);
+            assertPasses(securityFilterChain, request, ApiSecurityIntegrationTest::assertMemberPrincipal);
         }
 
         @ParameterizedTest
@@ -248,12 +245,28 @@ class ApiSecurityIntegrationTest {
 
     private static MockHttpServletResponse assertPasses(Filter securityFilterChain, MockHttpServletRequest request)
         throws Exception {
+        return assertPasses(securityFilterChain, request, () -> {});
+    }
+
+    private static MockHttpServletResponse assertPasses(
+        Filter securityFilterChain, MockHttpServletRequest request, Runnable assertAuthentication
+    ) throws Exception {
         var response = new MockHttpServletResponse();
         var chain = new MockFilterChain();
-        securityFilterChain.doFilter(request, response, chain);
+        securityFilterChain.doFilter(request, response, (downstreamRequest, downstreamResponse) -> {
+            assertAuthentication.run();
+            chain.doFilter(downstreamRequest, downstreamResponse);
+        });
         assertThat(chain.getRequest()).isNotNull();
         assertThat(response.getStatus()).isEqualTo(200);
         return response;
+    }
+
+    private static void assertMemberPrincipal() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(authentication).isNotNull();
+        assertThat(authentication.isAuthenticated()).isTrue();
+        assertThat(authentication.getPrincipal()).isEqualTo(new AuthenticatedMember(MEMBER_ID));
     }
 
     private MockHttpServletResponse filterError(MockHttpServletRequest request) throws Exception {
@@ -266,7 +279,7 @@ class ApiSecurityIntegrationTest {
         var chain = new MockFilterChain();
         securityFilterChain.doFilter(request, response, chain);
         assertThat(chain.getRequest()).isNull();
-        assertThat(request.getAttribute(AUTHENTICATED_MEMBER_ID)).isNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         return response;
     }
 

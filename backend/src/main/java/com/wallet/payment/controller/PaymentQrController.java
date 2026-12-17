@@ -1,10 +1,8 @@
 package com.wallet.payment.controller;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
-
 import java.time.format.DateTimeFormatter;
-import jakarta.servlet.http.HttpServletRequest;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ApiResponse;
 import com.wallet.payment.dto.PaymentQrCreateRequest;
 import com.wallet.payment.dto.PaymentQrCreateResponse;
@@ -15,6 +13,7 @@ import com.wallet.payment.dto.PaymentQrStatusResponse;
 import com.wallet.payment.service.PaymentQrService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,22 +33,20 @@ public class PaymentQrController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<PaymentQrCreateResponse>> createPaymentQr(
-            HttpServletRequest request,
+            @AuthenticationPrincipal AuthenticatedMember member,
             @RequestBody PaymentQrCreateRequest createRequest
     ) {
-        Long memberId = authenticatedMemberId(request);
-        PaymentQrCreateResponse data = paymentQrService.createPaymentQr(memberId, createRequest);
+        PaymentQrCreateResponse data = paymentQrService.createPaymentQr(member.memberId(), createRequest);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("결제 QR 생성에 성공했습니다.", data));
     }
 
     @GetMapping("/{qrToken}")
     public ApiResponse<PaymentQrStatusResponse> getPaymentQr(
-            HttpServletRequest request,
+            @AuthenticationPrincipal AuthenticatedMember member,
             @PathVariable String qrToken
     ) {
-        Long memberId = authenticatedMemberId(request);
-        PaymentQrRecord qr = paymentQrService.getPaymentQr(memberId, qrToken);
+        PaymentQrRecord qr = paymentQrService.getPaymentQr(member.memberId(), qrToken);
         PaymentQrStatusResponse data = new PaymentQrStatusResponse(
                 qr.getQrToken(), qr.getStatus(),
                 qr.getExpiresAt().toLocalDateTime().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
@@ -59,16 +56,11 @@ public class PaymentQrController {
 
     @PostMapping("/{qrToken}/pay")
     public ApiResponse<PaymentQrPayResponse> payWithQr(
-            HttpServletRequest request,
+            @AuthenticationPrincipal AuthenticatedMember member,
             @PathVariable String qrToken,
             @RequestBody PaymentQrPayRequest payRequest
     ) {
-        Long memberId = authenticatedMemberId(request);
-        PaymentQrPayResponse data = paymentQrService.payWithQr(memberId, qrToken, payRequest);
+        PaymentQrPayResponse data = paymentQrService.payWithQr(member.memberId(), qrToken, payRequest);
         return ApiResponse.success("QR 결제에 성공했습니다.", data);
-    }
-
-    private Long authenticatedMemberId(HttpServletRequest request) {
-        return (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
     }
 }

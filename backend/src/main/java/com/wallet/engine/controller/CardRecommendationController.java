@@ -1,17 +1,16 @@
 package com.wallet.engine.controller;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ApiResponse;
 import com.wallet.engine.dto.CardRecommendationResponse;
 import com.wallet.engine.service.CardRecommendationService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
 
 /**
  * 소비 기반 카드 추천 — 지금 카드에 어떤 카드를 더하면 얼마나 좋아지는가.
@@ -34,10 +33,10 @@ public class CardRecommendationController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<CardRecommendationResponse>> recommend(
-            @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId) {
+            @AuthenticationPrincipal AuthenticatedMember member) {
 
         CardRecommendationResponse response =
-                cardRecommendationService.recommend(memberId, LocalDate.now());
+                cardRecommendationService.recommend(member.memberId(), LocalDate.now());
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

@@ -1,6 +1,7 @@
 package com.wallet.member.controller;
 
 
+import static com.wallet.test.support.MockMvcAuthentication.performAsMember;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -40,8 +42,6 @@ import com.wallet.member.service.SimplePasswordService;
 import com.wallet.member.service.SimplePasswordVerificationService;
 
 class MemberControllerTest {
-    private static final String AUTHENTICATED_MEMBER_ID = "authenticatedMemberId";
-
     private final MemberService memberService = mock(MemberService.class);
     private final TermsService termsService = mock(TermsService.class);
     private final SimplePasswordVerificationService simplePasswordVerificationService =
@@ -62,6 +62,7 @@ class MemberControllerTest {
             simplePasswordVerificationService,
             simplePasswordService
         ))
+        .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
         .setControllerAdvice(new GlobalExceptionHandler())
         .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
         .setValidator(validator())
@@ -96,9 +97,8 @@ class MemberControllerTest {
             .thenReturn(response);
 
         // when & then
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 get("/api/members/me")
-                    .requestAttr("authenticatedMemberId", memberId)
             )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.success").value(true))
@@ -149,9 +149,8 @@ class MemberControllerTest {
             .thenReturn(response);
 
         // when & then
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 patch("/api/members/me")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(request))
             )
@@ -194,9 +193,8 @@ class MemberControllerTest {
             """;
 
         // when & then
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 patch("/api/members/me")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody)
             )
@@ -225,9 +223,8 @@ class MemberControllerTest {
             """;
 
         // when & then
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 patch("/api/members/me")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody)
             )
@@ -249,9 +246,8 @@ class MemberControllerTest {
                 300
             ));
 
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 post("/api/members/me/simple-password/email-verifications")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
             )
             .andExpect(status().isAccepted())
             .andExpect(jsonPath("$.data.email").value("us***@example.com"))
@@ -270,9 +266,8 @@ class MemberControllerTest {
                 600
             ));
 
-        mockMvc.perform(
+        performAsMember(mockMvc, memberId,
                 post("/api/members/me/simple-password/email-verifications/verify")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"verificationCode\":\"482913\"}")
             )
@@ -285,9 +280,8 @@ class MemberControllerTest {
     @Test
     @DisplayName("간편비밀번호 변경 인증 코드 검증 실패 - 6자리 숫자가 아니면 요청을 거부한다")
     void verifySimplePasswordVerificationCode_fail_whenCodeFormatInvalid() throws Exception {
-        mockMvc.perform(
+        performAsMember(mockMvc, 1L,
                 post("/api/members/me/simple-password/email-verifications/verify")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"verificationCode\":\"12AB\"}")
             )
@@ -300,9 +294,8 @@ class MemberControllerTest {
     @Test
     @DisplayName("간편비밀번호 설정·변경 성공")
     void updateSimplePassword_success() throws Exception {
-        mockMvc.perform(
+        performAsMember(mockMvc, 1L,
                 put("/api/members/me/simple-password")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                         {
@@ -323,9 +316,8 @@ class MemberControllerTest {
     @Test
     @DisplayName("간편비밀번호 설정·변경 실패 - 6자리 숫자가 아니면 요청을 거부한다")
     void updateSimplePassword_fail_whenFormatInvalid() throws Exception {
-        mockMvc.perform(
+        performAsMember(mockMvc, 1L,
                 put("/api/members/me/simple-password")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                         {
@@ -347,9 +339,8 @@ class MemberControllerTest {
         when(simplePasswordService.verifySimplePassword(eq(1L), any()))
             .thenReturn(new SimplePasswordVerifyResponse(true));
 
-        mockMvc.perform(
+        performAsMember(mockMvc, 1L,
                 post("/api/members/me/simple-password/verifications")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"simplePassword\":\"012345\"}")
             )
@@ -362,9 +353,8 @@ class MemberControllerTest {
     @Test
     @DisplayName("간편비밀번호 일치 검사 실패 - 6자리 숫자가 아니면 요청을 거부한다")
     void verifySimplePassword_fail_whenFormatInvalid() throws Exception {
-        mockMvc.perform(
+        performAsMember(mockMvc, 1L,
                 post("/api/members/me/simple-password/verifications")
-                    .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"simplePassword\":\"12345A\"}")
             )
