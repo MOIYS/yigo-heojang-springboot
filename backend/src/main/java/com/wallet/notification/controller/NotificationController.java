@@ -1,22 +1,21 @@
 package com.wallet.notification.controller;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
-
 import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ApiResponse;
 import com.wallet.notification.dto.NotificationListResponse;
 import com.wallet.notification.dto.NotificationSettingResponse;
@@ -45,18 +44,16 @@ public class NotificationController {
     /**
      * 로그인 회원의 알림 목록을 조회한다.
      * <p>
-     * memberId는 요청 파라미터로 받지 않는다. 클라이언트가 다른 회원의 ID를
-     * 보내면 그 회원의 알림을 볼 수 있게 되므로, JwtAuthenticationFilter가
-     * 토큰 검증 후 request attribute에 넣어준 값만 신뢰한다.
+     * 조회할 회원 ID는 회원 인증 정보에서 가져온다.
      */
     @GetMapping
     public ResponseEntity<ApiResponse<NotificationListResponse>> getNotifications(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "10") int size
     ) {
         NotificationListResponse response =
-            notificationService.getNotifications(memberId, page, size);
+            notificationService.getNotifications(member.memberId(), page, size);
 
         return ResponseEntity.ok(
             ApiResponse.success("알림 목록 조회에 성공했습니다.", response));
@@ -70,47 +67,47 @@ public class NotificationController {
      */
     @PatchMapping("/{notificationId}/read")
     public ResponseEntity<Void> markAsRead(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @PathVariable Long notificationId
     ) {
-        notificationService.markAsRead(memberId, notificationId);
+        notificationService.markAsRead(member.memberId(), notificationId);
         return ResponseEntity.noContent().build();
     }
 
     /** 알림을 삭제 처리한다. */
     @DeleteMapping("/{notificationId}")
     public ResponseEntity<Void> deleteNotification(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @PathVariable Long notificationId
     ) {
-        notificationService.deleteNotification(memberId, notificationId);
+        notificationService.deleteNotification(member.memberId(), notificationId);
         return ResponseEntity.noContent().build();
     }
 
     /** 안 읽은 알림 수를 조회한다. Redis 캐시를 우선 확인하고, 없으면 MySQL로 계산한다. */
     @GetMapping("/unread-count")
     public ResponseEntity<ApiResponse<NotificationUnreadCountResponse>> getUnreadCount(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId
+        @AuthenticationPrincipal AuthenticatedMember member
     ) {
-        int unreadCount = notificationUnreadCountService.getUnreadCount(memberId);
+        int unreadCount = notificationUnreadCountService.getUnreadCount(member.memberId());
         return ResponseEntity.ok(
             ApiResponse.success("안 읽은 알림 수 조회에 성공했습니다.", new NotificationUnreadCountResponse(unreadCount)));
     }
 
     @GetMapping("/settings")
     public ResponseEntity<ApiResponse<NotificationSettingResponse>> getSettings(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId
+        @AuthenticationPrincipal AuthenticatedMember member
     ) {
-        NotificationSettingResponse response = notificationSettingService.getSetting(memberId);
+        NotificationSettingResponse response = notificationSettingService.getSetting(member.memberId());
         return ResponseEntity.ok(ApiResponse.success("알림 설정 조회에 성공했습니다.", response));
     }
 
     @PatchMapping("/settings")
     public ResponseEntity<ApiResponse<NotificationSettingResponse>> updateSettings(
-        @RequestAttribute(AUTHENTICATED_MEMBER_ID) Long memberId,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @Valid @RequestBody NotificationSettingUpdateRequest request
     ) {
-        NotificationSettingResponse response = notificationSettingService.updateSetting(memberId, request);
+        NotificationSettingResponse response = notificationSettingService.updateSetting(member.memberId(), request);
         return ResponseEntity.ok(ApiResponse.success("알림 설정이 변경되었습니다.", response));
     }
 }

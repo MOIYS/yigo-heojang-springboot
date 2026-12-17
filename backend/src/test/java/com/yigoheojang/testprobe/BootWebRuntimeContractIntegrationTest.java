@@ -1,6 +1,8 @@
 package com.yigoheojang.testprobe;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -52,6 +54,7 @@ import org.springframework.http.converter.support.AllEncompassingFormHttpMessage
 import org.springframework.http.converter.xml.Jaxb2RootElementHttpMessageConverter;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.firewall.FirewalledRequest;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -188,6 +191,32 @@ class BootWebRuntimeContractIntegrationTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertDefaultSecurityHeaders(response.getHeaders());
+    }
+
+    @Test
+    @DisplayName("MVC가 인증 principal 인자 리졸버를 등록한다")
+    void configureMvc_registersAuthenticationPrincipalResolver() {
+        assertThat(handlerAdapter.getArgumentResolvers())
+            .anyMatch(AuthenticationPrincipalArgumentResolver.class::isInstance);
+    }
+
+    @Test
+    @DisplayName("HS256 토큰으로 내 회원 정보를 조회하면 토큰의 회원만 반환한다")
+    void getMyInfo_returnsTokenMember_whenAuthenticatedWithHs256() {
+        Member memberA = member(42L, "member-a@example.com");
+        Member memberB = member(43L, "member-b@example.com");
+        when(memberMapper.findById(memberA.getMemberId())).thenReturn(memberA);
+        when(memberMapper.findById(memberB.getMemberId())).thenReturn(memberB);
+
+        var response = restTemplate.exchange("/api/members/me", HttpMethod.GET,
+            new HttpEntity<>(activeMemberAuthorization(memberA)), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var data = jsonMapper.readTree(response.getBody()).path("data");
+        assertThat(data.path("memberId").asLong()).isEqualTo(memberA.getMemberId());
+        assertThat(data.path("email").asString()).isEqualTo(memberA.getEmail());
+        assertThat(response.getBody()).doesNotContain(memberB.getEmail());
+        verify(memberMapper, never()).findById(memberB.getMemberId());
     }
 
     @Test
@@ -458,13 +487,20 @@ class BootWebRuntimeContractIntegrationTest {
     }
 
     private HttpHeaders activeMemberAuthorization() {
-        long memberId = 42L;
-        when(memberMapper.findStatusById(memberId)).thenReturn("ACTIVE");
-        Member member = Member.createSignupMember("test@example.com", "encoded-password", "회원", "별명");
-        ReflectionTestUtils.setField(member, "memberId", memberId);
+        return activeMemberAuthorization(member(42L, "test@example.com"));
+    }
+
+    private HttpHeaders activeMemberAuthorization(Member member) {
+        when(memberMapper.findStatusById(member.getMemberId())).thenReturn("ACTIVE");
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(jwtTokenProvider.createAccessToken(member));
         return headers;
+    }
+
+    private static Member member(long memberId, String email) {
+        Member member = Member.createSignupMember(email, "encoded-password", "회원", "별명");
+        ReflectionTestUtils.setField(member, "memberId", memberId);
+        return member;
     }
 
     private void assertAllowedOrigin(ResponseEntity<String> response) {

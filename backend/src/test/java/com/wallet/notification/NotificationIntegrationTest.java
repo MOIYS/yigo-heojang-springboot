@@ -1,6 +1,6 @@
 package com.wallet.notification;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
+import static com.wallet.test.support.MockMvcAuthentication.performAsMember;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -120,8 +120,7 @@ class NotificationIntegrationTest {
         assertThat(notificationCount(disabled.memberId())).isZero();
 
         long notificationId = notificationId(individual.memberId());
-        mockMvc.perform(get("/api/notifications")
-                .requestAttr(AUTHENTICATED_MEMBER_ID, individual.memberId()))
+        performAsMember(mockMvc, individual.memberId(), get("/api/notifications"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalCount").value(1))
             .andExpect(jsonPath("$.data.notifications[0].notificationId").value(notificationId))
@@ -131,8 +130,7 @@ class NotificationIntegrationTest {
         assertUnreadCount(individual.memberId(), 1);
         assertThat(cachedUnreadCount(individual.memberId())).isEqualTo("1");
 
-        mockMvc.perform(patch("/api/notifications/{notificationId}/read", notificationId)
-                .requestAttr(AUTHENTICATED_MEMBER_ID, individual.memberId()))
+        performAsMember(mockMvc, individual.memberId(), patch("/api/notifications/{notificationId}/read", notificationId))
             .andExpect(status().isNoContent());
 
         assertThat(jdbc.queryForObject(
@@ -175,12 +173,10 @@ class NotificationIntegrationTest {
             notificationId
         );
 
-        mockMvc.perform(delete("/api/notifications/{notificationId}", notificationId)
-                .requestAttr(AUTHENTICATED_MEMBER_ID, scenario.memberId()))
+        performAsMember(mockMvc, scenario.memberId(), delete("/api/notifications/{notificationId}", notificationId))
             .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/notifications")
-                .requestAttr(AUTHENTICATED_MEMBER_ID, scenario.memberId()))
+        performAsMember(mockMvc, scenario.memberId(), get("/api/notifications"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalCount").value(0))
             .andExpect(jsonPath("$.data.notifications").isEmpty());
@@ -230,8 +226,7 @@ class NotificationIntegrationTest {
     }
 
     private void updateSettings(long memberId, boolean benefitLimitEnabled) throws Exception {
-        mockMvc.perform(patch("/api/notifications/settings")
-                .requestAttr(AUTHENTICATED_MEMBER_ID, memberId)
+        performAsMember(mockMvc, memberId, patch("/api/notifications/settings")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"performanceShortageEnabled\":true,\"benefitLimitEnabled\":"
                     + benefitLimitEnabled + "}"))
@@ -240,8 +235,7 @@ class NotificationIntegrationTest {
     }
 
     private void assertUnreadCount(long memberId, int expected) throws Exception {
-        mockMvc.perform(get("/api/notifications/unread-count")
-                .requestAttr(AUTHENTICATED_MEMBER_ID, memberId))
+        performAsMember(mockMvc, memberId, get("/api/notifications/unread-count"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.unreadCount").value(expected));
     }

@@ -1,13 +1,11 @@
 package com.wallet.member.controller;
 
-import static com.wallet.common.constant.RequestAttributeNames.AUTHENTICATED_MEMBER_ID;
-
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -17,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.auth.domain.TermScope;
 import com.wallet.auth.dto.TermsResponse;
 import com.wallet.auth.service.TermsService;
@@ -44,10 +43,8 @@ public class MemberController {
     private final SimplePasswordService simplePasswordService;
 
     @GetMapping("/me")
-    public ResponseEntity<ApiResponse<MemberMeResponse>> getMyInfo(HttpServletRequest request) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
-        MemberMeResponse response = memberService.getMyInfo(memberId);
+    public ResponseEntity<ApiResponse<MemberMeResponse>> getMyInfo(@AuthenticationPrincipal AuthenticatedMember member) {
+        MemberMeResponse response = memberService.getMyInfo(member.memberId());
 
         return ResponseEntity.ok(
             ApiResponse.success("회원정보 조회에 성공했습니다.", response)
@@ -56,12 +53,10 @@ public class MemberController {
 
     @PatchMapping("/me")
     public ResponseEntity<ApiResponse<MemberMeResponse>> updateMyInfo(
-        HttpServletRequest request,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @Valid @RequestBody MemberUpdateRequest updateRequest
     ) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
-        MemberMeResponse response = memberService.updateMyInfo(memberId, updateRequest);
+        MemberMeResponse response = memberService.updateMyInfo(member.memberId(), updateRequest);
 
         return ResponseEntity.ok(
             ApiResponse.success("회원정보 수정에 성공했습니다.", response)
@@ -70,11 +65,9 @@ public class MemberController {
 
     @PostMapping("/me/simple-password/email-verifications")
     public ResponseEntity<ApiResponse<SimplePasswordEmailVerificationResponse>>
-        sendSimplePasswordVerificationCode(HttpServletRequest request) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
+        sendSimplePasswordVerificationCode(@AuthenticationPrincipal AuthenticatedMember member) {
         SimplePasswordEmailVerificationResponse response =
-            simplePasswordVerificationService.sendVerificationCode(memberId);
+            simplePasswordVerificationService.sendVerificationCode(member.memberId());
 
         return ResponseEntity.accepted().body(
             ApiResponse.success("간편비밀번호 변경 인증 코드가 발송되었습니다.", response)
@@ -84,13 +77,11 @@ public class MemberController {
     @PostMapping("/me/simple-password/email-verifications/verify")
     public ResponseEntity<ApiResponse<SimplePasswordEmailVerificationVerifyResponse>>
         verifySimplePasswordVerificationCode(
-            HttpServletRequest request,
+            @AuthenticationPrincipal AuthenticatedMember member,
             @Valid @RequestBody SimplePasswordEmailVerificationVerifyRequest verifyRequest
         ) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
         SimplePasswordEmailVerificationVerifyResponse response =
-            simplePasswordVerificationService.verifyCode(memberId, verifyRequest);
+            simplePasswordVerificationService.verifyCode(member.memberId(), verifyRequest);
 
         return ResponseEntity.ok(
             ApiResponse.success("간편비밀번호 변경 이메일 인증이 완료되었습니다.", response)
@@ -99,12 +90,10 @@ public class MemberController {
 
     @PutMapping("/me/simple-password")
     public ResponseEntity<ApiResponse<Void>> updateSimplePassword(
-        HttpServletRequest request,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @Valid @RequestBody SimplePasswordUpdateRequest updateRequest
     ) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
-        simplePasswordService.updateSimplePassword(memberId, updateRequest);
+        simplePasswordService.updateSimplePassword(member.memberId(), updateRequest);
 
         return ResponseEntity.ok(
             ApiResponse.success("간편비밀번호 설정 또는 변경이 완료되었습니다.", null)
@@ -113,13 +102,11 @@ public class MemberController {
 
     @PostMapping("/me/simple-password/verifications")
     public ResponseEntity<ApiResponse<SimplePasswordVerifyResponse>> verifySimplePassword(
-        HttpServletRequest request,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @Valid @RequestBody SimplePasswordVerifyRequest verifyRequest
     ) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
         SimplePasswordVerifyResponse response =
-            simplePasswordService.verifySimplePassword(memberId, verifyRequest);
+            simplePasswordService.verifySimplePassword(member.memberId(), verifyRequest);
 
         return ResponseEntity.ok(
             ApiResponse.success("간편비밀번호 검사에 성공했습니다.", response)
@@ -129,12 +116,10 @@ public class MemberController {
     // 응답 바디에 데이터가 필요 없어 ApiResponse<Void>로 응답한다.
     @DeleteMapping("/me")
     public ResponseEntity<ApiResponse<Void>> withdraw(
-        HttpServletRequest request,
+        @AuthenticationPrincipal AuthenticatedMember member,
         @Valid @RequestBody MemberWithdrawRequest withdrawRequest
     ) {
-        Long memberId = (Long) request.getAttribute(AUTHENTICATED_MEMBER_ID);
-
-        memberService.withdraw(memberId, withdrawRequest);
+        memberService.withdraw(member.memberId(), withdrawRequest);
 
         return ResponseEntity.ok(
             ApiResponse.success("회원 탈퇴가 완료되었습니다.", null)
@@ -147,10 +132,7 @@ public class MemberController {
     // WITHDRAWAL 스코프 약관 버전이 맞는지 서버가 한 번 더 검증한다(프론트가
     // 보낸 값을 그대로 믿지 않는다).
     //
-    // 회원 정보를 조회하는 게 아니라 "지금 유효한 약관이 무엇인지"만 필요하므로
-    // HttpServletRequest에서 memberId를 꺼내 쓰지 않는다. 다만 이 API 자체는
-    // JwtAuthenticationFilter의 인증 대상 경로(/api/members/**)에 포함되어 있어,
-    // 로그인하지 않은 상태로는 호출할 수 없다.
+    // 이 API는 활성 회원의 인증이 필요하며, 현재 유효한 약관을 조회한다.
     @GetMapping("/me/withdrawal-terms")
     public ResponseEntity<ApiResponse<TermsResponse>> getWithdrawalTerms() {
         TermsResponse response = termsService.getTerms(TermScope.WITHDRAWAL);

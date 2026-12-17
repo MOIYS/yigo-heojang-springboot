@@ -1,5 +1,6 @@
 package com.wallet.chat.controller;
 
+import static com.wallet.test.support.MockMvcAuthentication.performAsMember;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
@@ -38,8 +40,6 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
  */
 class ChatControllerTest {
 
-    private static final String AUTHENTICATED_MEMBER_ID = "authenticatedMemberId";
-
     private final ChatService chatService = mock(ChatService.class);
 
     // Spring MVC가 실제로 쓰는 설정으로 만든다. 기본 JsonMapper는 모르는 필드를 만나면
@@ -51,6 +51,7 @@ class ChatControllerTest {
 
     private final MockMvc mockMvc = MockMvcBuilders
             .standaloneSetup(new ChatController(chatService))
+            .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
             .setControllerAdvice(new GlobalExceptionHandler())
             .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
             .setValidator(validator())
@@ -67,8 +68,7 @@ class ChatControllerTest {
     void 질문하면_답변을_반환한다() throws Exception {
         when(chatService.ask(eq(1L), any(ChatRequest.class), any())).thenReturn(answer());
 
-        mockMvc.perform(post("/api/chat")
-                        .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
+        performAsMember(mockMvc, 1L, post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"실적 채웠어?\"}"))
                 .andExpect(status().isOk())
@@ -83,8 +83,7 @@ class ChatControllerTest {
     void 토큰을_그대로_넘긴다() throws Exception {
         when(chatService.ask(any(), any(), any())).thenReturn(answer());
 
-        mockMvc.perform(post("/api/chat")
-                        .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
+        performAsMember(mockMvc, 1L, post("/api/chat")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer test-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"실적 채웠어?\"}"))
@@ -100,8 +99,7 @@ class ChatControllerTest {
     void 본문의_회원id는_무시된다() throws Exception {
         when(chatService.ask(any(), any(), any())).thenReturn(answer());
 
-        mockMvc.perform(post("/api/chat")
-                        .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
+        performAsMember(mockMvc, 1L, post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"실적 채웠어?\",\"memberId\":999}"))
                 .andExpect(status().isOk());
@@ -114,8 +112,7 @@ class ChatControllerTest {
     @Test
     @DisplayName("빈 질문은 400으로 거절한다")
     void 빈_질문은_거절한다() throws Exception {
-        mockMvc.perform(post("/api/chat")
-                        .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
+        performAsMember(mockMvc, 1L, post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"  \"}"))
                 .andExpect(status().isBadRequest());
@@ -127,8 +124,7 @@ class ChatControllerTest {
         when(chatService.ask(any(), any(), any()))
                 .thenThrow(new BusinessException(ErrorCode.CHATBOT_UNAVAILABLE));
 
-        mockMvc.perform(post("/api/chat")
-                        .requestAttr(AUTHENTICATED_MEMBER_ID, 1L)
+        performAsMember(mockMvc, 1L, post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"실적 채웠어?\"}"))
                 .andExpect(status().isServiceUnavailable())
