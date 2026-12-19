@@ -10,6 +10,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -65,7 +68,8 @@ class MemberServiceTest {
         termAgreementMapper,
         passwordEncoder,
         refreshTokenService,
-        sha256Hasher
+        sha256Hasher,
+        Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), ZoneId.of("Asia/Seoul"))
     );
 
     // Member는 setter가 없고 createSignupMember 정적 팩토리 또는 MyBatis

@@ -1,6 +1,10 @@
 package com.wallet.payment.service;
 
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 import com.wallet.engine.dto.PaymentSettlementResult;
 import com.wallet.engine.dto.SettlementCommand;
@@ -20,10 +24,12 @@ public class PaymentQrPaymentExecutor {
 
     private final PaymentQrMapper paymentQrMapper;
     private final SettlementService settlementService;
+    private final Clock clock;
 
-    public PaymentQrPaymentExecutor(PaymentQrMapper paymentQrMapper, SettlementService settlementService) {
+    public PaymentQrPaymentExecutor(PaymentQrMapper paymentQrMapper, SettlementService settlementService, Clock clock) {
         this.paymentQrMapper = paymentQrMapper;
         this.settlementService = settlementService;
+        this.clock = clock;
     }
 
     @Transactional
@@ -39,7 +45,8 @@ public class PaymentQrPaymentExecutor {
         if (!"READY".equals(qr.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 사용했거나 사용할 수 없는 QR입니다.");
         }
-        if (qr.getExpiresAt().before(new java.sql.Timestamp(System.currentTimeMillis()))) {
+        Instant now = clock.instant();
+        if (qr.getExpiresAt().before(Timestamp.from(now))) {
             throw new ResponseStatusException(HttpStatus.GONE, "만료된 QR입니다.");
         }
 
@@ -51,11 +58,13 @@ public class PaymentQrPaymentExecutor {
         payParam.setCategoryId(request.getCategoryId());
         payParam.setPaymentAmount(qr.getPaymentAmount());
 
+        LocalDateTime paymentDate = LocalDateTime.ofInstant(now, clock.getZone()).truncatedTo(ChronoUnit.SECONDS);
+        payParam.setPaymentDate(paymentDate);
         paymentQrMapper.insertExpenseByQr(payParam);
         Long cardId = paymentQrMapper.selectCardIdByUserCardId(qr.getUserCardId());
         PaymentSettlementResult settlement = settlementService.applyPayment(new SettlementCommand(
                 qr.getUserCardId(), cardId, request.getCategoryId(), request.getMerchantId(),
-                qr.getPaymentAmount(), "CARD", false, LocalDateTime.now()));
+                qr.getPaymentAmount(), "CARD", false, paymentDate));
         paymentQrMapper.updateExpenseSettlement(
                 payParam.getExpenseId(), settlement.appliedBenefitId(), settlement.discountAmount());
         paymentQrMapper.insertPaymentByQr(payParam);

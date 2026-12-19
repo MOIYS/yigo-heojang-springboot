@@ -41,12 +41,14 @@ public interface PasswordResetVerificationMapper {
     int verify(
         @Param("passwordResetVerificationId") Long passwordResetVerificationId,
         @Param("resetTokenHash") String resetTokenHash,
-        @Param("resetTokenExpiresAt") LocalDateTime resetTokenExpiresAt
+        @Param("resetTokenExpiresAt") LocalDateTime resetTokenExpiresAt,
+        @Param("now") LocalDateTime now
     );
 
 
     // 새 비밀번호 설정 성공 후 인증 정보를 사용 완료 처리
     int markAsUsed(
-        @Param("passwordResetVerificationId") Long passwordResetVerificationId
+        @Param("passwordResetVerificationId") Long passwordResetVerificationId,
+        @Param("now") LocalDateTime now
     );
 }

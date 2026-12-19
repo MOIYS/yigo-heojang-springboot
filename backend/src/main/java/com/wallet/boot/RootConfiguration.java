@@ -79,6 +79,8 @@ public class RootConfiguration implements SchedulingConfigurer {
         var source = new HikariDataSource();
         source.setDriverClassName(driver);
         source.setJdbcUrl(url);
+        source.addDataSourceProperty("connectionTimeZone", "+09:00");
+        source.addDataSourceProperty("forceConnectionTimeZoneToSession", "true");
         source.setUsername(username);
         source.setPassword(password);
         return source;

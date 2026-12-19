@@ -9,7 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +34,8 @@ import com.wallet.common.exception.BusinessException;
 import com.wallet.member.mapper.MemberMapper;
 
 class SignupEmailVerificationServiceTest {
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), ZoneId.of("Asia/Seoul"));
     private SignupEmailVerificationMapper signupEmailVerificationMapper;
     private MemberMapper memberMapper;
     private EmailSender emailSender;
@@ -54,7 +59,8 @@ class SignupEmailVerificationServiceTest {
             emailSender,
             verificationCodeGenerator,
             verificationTokenGenerator,
-            sha256Hasher
+            sha256Hasher,
+            clock
         );
     }
 
@@ -116,8 +122,8 @@ class SignupEmailVerificationServiceTest {
             "old-code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(memberMapper.existsByEmail("user@example.com"))
@@ -193,8 +199,8 @@ class SignupEmailVerificationServiceTest {
             "old-code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(10)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(10)
         );
 
         when(memberMapper.existsByEmail("user@example.com"))
@@ -268,8 +274,8 @@ class SignupEmailVerificationServiceTest {
             "code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -287,7 +293,8 @@ class SignupEmailVerificationServiceTest {
         when(signupEmailVerificationMapper.verify(
             eq(1L),
             eq("signup-token-hash"),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         )).thenReturn(1);
 
         // when
@@ -303,7 +310,8 @@ class SignupEmailVerificationServiceTest {
         verify(signupEmailVerificationMapper).verify(
             eq(1L),
             eq("signup-token-hash"),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         );
     }
 
@@ -328,7 +336,7 @@ class SignupEmailVerificationServiceTest {
             .isEqualTo(ErrorCode.SIGNUP_EMAIL_VERIFICATION_NOT_FOUND);
 
         verify(sha256Hasher, never()).sha256(any());
-        verify(signupEmailVerificationMapper, never()).verify(any(), any(), any());
+        verify(signupEmailVerificationMapper, never()).verify(any(), any(), any(), any());
     }
 
     @Test
@@ -344,8 +352,8 @@ class SignupEmailVerificationServiceTest {
             "code-hash",
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -377,8 +385,8 @@ class SignupEmailVerificationServiceTest {
             "code-hash",
             VerificationStatus.PENDING,
             5,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -411,8 +419,8 @@ class SignupEmailVerificationServiceTest {
             "code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().minusSeconds(1),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).minusSeconds(1),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -445,8 +453,8 @@ class SignupEmailVerificationServiceTest {
             "correct-code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -467,7 +475,7 @@ class SignupEmailVerificationServiceTest {
 
         verify(signupEmailVerificationMapper).increaseFailedAttemptCount(1L);
         verify(verificationTokenGenerator, never()).generate();
-        verify(signupEmailVerificationMapper, never()).verify(any(), any(), any());
+        verify(signupEmailVerificationMapper, never()).verify(any(), any(), any(), any());
     }
 
     @Test
@@ -483,8 +491,8 @@ class SignupEmailVerificationServiceTest {
             "code-hash",
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(3),
-            LocalDateTime.now().minusSeconds(61)
+            LocalDateTime.now(clock).plusMinutes(3),
+            LocalDateTime.now(clock).minusSeconds(61)
         );
 
         when(signupEmailVerificationMapper.findByEmailForUpdate("user@example.com"))
@@ -502,7 +510,8 @@ class SignupEmailVerificationServiceTest {
         when(signupEmailVerificationMapper.verify(
             eq(1L),
             eq("signup-token-hash"),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         )).thenReturn(0);
 
         // when
@@ -524,7 +533,7 @@ class SignupEmailVerificationServiceTest {
             1L,
             "user@example.com",
             VerificationStatus.VERIFIED,
-            LocalDateTime.now().plusMinutes(5)
+            LocalDateTime.now(clock).plusMinutes(5)
         );
 
         when(sha256Hasher.sha256("signup-token"))
@@ -579,7 +588,7 @@ class SignupEmailVerificationServiceTest {
             1L,
             "user@example.com",
             VerificationStatus.USED,
-            LocalDateTime.now().plusMinutes(5)
+            LocalDateTime.now(clock).plusMinutes(5)
         );
 
         when(sha256Hasher.sha256("signup-token"))
@@ -610,7 +619,7 @@ class SignupEmailVerificationServiceTest {
             1L,
             "user@example.com",
             VerificationStatus.PENDING,
-            LocalDateTime.now().plusMinutes(5)
+            LocalDateTime.now(clock).plusMinutes(5)
         );
 
         when(sha256Hasher.sha256("signup-token"))
@@ -641,7 +650,7 @@ class SignupEmailVerificationServiceTest {
             1L,
             "user@example.com",
             VerificationStatus.VERIFIED,
-            LocalDateTime.now().minusSeconds(1)
+            LocalDateTime.now(clock).minusSeconds(1)
         );
 
         when(sha256Hasher.sha256("signup-token"))
@@ -672,7 +681,7 @@ class SignupEmailVerificationServiceTest {
             1L,
             "verified@example.com",
             VerificationStatus.VERIFIED,
-            LocalDateTime.now().plusMinutes(5)
+            LocalDateTime.now(clock).plusMinutes(5)
         );
 
         when(sha256Hasher.sha256("signup-token"))
@@ -699,21 +708,21 @@ class SignupEmailVerificationServiceTest {
     @DisplayName("회원가입 이메일 인증 사용 완료 처리 성공")
     void markAsUsed_success() {
         // given
-        when(signupEmailVerificationMapper.markAsUsed(1L))
+        when(signupEmailVerificationMapper.markAsUsed(1L, LocalDateTime.now(clock)))
             .thenReturn(1);
 
         // when
         signupEmailVerificationService.markAsUsed(1L);
 
         // then
-        verify(signupEmailVerificationMapper).markAsUsed(1L);
+        verify(signupEmailVerificationMapper).markAsUsed(1L, LocalDateTime.now(clock));
     }
 
     @Test
     @DisplayName("회원가입 이메일 인증 사용 완료 처리 실패 - 갱신된 행이 없으면 TOKEN_INVALID 예외가 발생한다")
     void markAsUsed_fail_whenUpdatedCountIsZero() {
         // given
-        when(signupEmailVerificationMapper.markAsUsed(1L))
+        when(signupEmailVerificationMapper.markAsUsed(1L, LocalDateTime.now(clock)))
             .thenReturn(0);
 
         // when

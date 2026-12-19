@@ -64,7 +64,7 @@ class SimplePasswordServiceTest {
         when(verificationMapper.findByChangeTokenHashForUpdate(tokenHash))
             .thenReturn(verification(1L, VerificationStatus.VERIFIED, 10));
         when(memberMapper.updateSimplePassword(eq(1L), any())).thenReturn(1);
-        when(verificationMapper.markAsUsed(10L)).thenReturn(1);
+        when(verificationMapper.markAsUsed(10L, LocalDateTime.now(clock))).thenReturn(1);
 
         service.updateSimplePassword(1L, request("012345", "012345"));
 
@@ -74,7 +74,7 @@ class SimplePasswordServiceTest {
                 hash -> passwordEncoder.matches("012345", hash)
             )
         );
-        verify(verificationMapper).markAsUsed(10L);
+        verify(verificationMapper).markAsUsed(10L, LocalDateTime.now(clock));
     }
 
     @Test
@@ -88,7 +88,7 @@ class SimplePasswordServiceTest {
         assertThat(exception.getErrorCode())
             .isEqualTo(ErrorCode.SIMPLE_PASSWORD_CONFIRMATION_MISMATCH);
         verify(memberMapper, never()).updateSimplePassword(any(), any());
-        verify(verificationMapper, never()).markAsUsed(any());
+        verify(verificationMapper, never()).markAsUsed(any(), any());
     }
 
     @Test
@@ -121,7 +121,7 @@ class SimplePasswordServiceTest {
         ReflectionTestUtils.setField(
             verification,
             "changeTokenExpiresAt",
-            LocalDateTime.now().minusSeconds(1)
+            LocalDateTime.now(clock).minusSeconds(1)
         );
         when(verificationMapper.findByChangeTokenHashForUpdate(tokenHash))
             .thenReturn(verification);
@@ -347,7 +347,7 @@ class SimplePasswordServiceTest {
         ReflectionTestUtils.setField(
             verification,
             "changeTokenExpiresAt",
-            LocalDateTime.now().plusMinutes(expiresInMinutes)
+            LocalDateTime.now(clock).plusMinutes(expiresInMinutes)
         );
         return verification;
     }

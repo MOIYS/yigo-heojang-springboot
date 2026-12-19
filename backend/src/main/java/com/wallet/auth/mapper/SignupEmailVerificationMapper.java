@@ -73,7 +73,8 @@ public interface SignupEmailVerificationMapper {
     int verify(
         @Param("signupEmailVerificationId") Long signupEmailVerificationId,
         @Param("signupTokenHash") String signupTokenHash,
-        @Param("signupTokenExpiresAt") LocalDateTime signupTokenExpiresAt
+        @Param("signupTokenExpiresAt") LocalDateTime signupTokenExpiresAt,
+        @Param("now") LocalDateTime now
     );
 
     /*
@@ -84,6 +85,7 @@ public interface SignupEmailVerificationMapper {
      * 한 요청만 USED 처리에 성공하도록 한다.
      */
     int markAsUsed(
-        @Param("signupEmailVerificationId") Long signupEmailVerificationId
+        @Param("signupEmailVerificationId") Long signupEmailVerificationId,
+        @Param("now") LocalDateTime now
     );
 }

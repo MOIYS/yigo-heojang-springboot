@@ -1,5 +1,6 @@
 package com.wallet.member.service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -49,6 +50,7 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final Sha256Hasher sha256Hasher;
+    private final Clock clock;
 
     // 현재 로그인한 회원의 정보를 조회
     @Transactional(readOnly = true)
@@ -105,7 +107,7 @@ public class MemberService {
         // member.withdrawn_at, member_withdrawal.withdrawn_at,
         // member_withdrawal_archive.withdrawn_at, purge_scheduled_at 계산까지
         // 전부 이 값을 기준으로 삼는다.
-        LocalDateTime withdrawnAt = LocalDateTime.now();
+        LocalDateTime withdrawnAt = LocalDateTime.now(clock);
 
         // 3. 탈퇴 고지 약관에 동의했다는 이력을 남긴다. 회원가입과 같은
         // insertMemberTermAgreements를 재사용한다 — 원소 하나짜리 리스트를

@@ -9,7 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +38,8 @@ import com.wallet.member.domain.Member;
 import com.wallet.member.mapper.MemberMapper;
 
 class PasswordResetServiceTest {
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), ZoneId.of("Asia/Seoul"));
 
     private PasswordResetVerificationMapper passwordResetVerificationMapper;
     private MemberMapper memberMapper;
@@ -65,8 +70,8 @@ class PasswordResetServiceTest {
             verificationTokenGenerator,
             sha256Hasher,
             passwordEncoder,
-            refreshTokenService
-
+            refreshTokenService,
+            clock
         );
     }
 
@@ -115,7 +120,7 @@ class PasswordResetServiceTest {
         assertThat(savedVerification.getVerificationCodeHash())
             .isEqualTo(sha256Hasher.sha256("482913"));
         assertThat(savedVerification.getVerificationCodeExpiresAt())
-            .isAfter(LocalDateTime.now());
+            .isAfter(LocalDateTime.now(clock));
 
         verify(emailSender).sendPasswordResetVerificationCode(
             "user@example.com",
@@ -196,12 +201,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("111111"),
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now()
+            LocalDateTime.now(clock)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -250,12 +255,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(2)
+            LocalDateTime.now(clock).minusMinutes(2)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -270,7 +275,8 @@ class PasswordResetServiceTest {
         when(passwordResetVerificationMapper.verify(
             eq(10L),
             eq(sha256Hasher.sha256("password-reset-token")),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         )).thenReturn(1);
 
         // when
@@ -289,7 +295,8 @@ class PasswordResetServiceTest {
         verify(passwordResetVerificationMapper).verify(
             eq(10L),
             eq(sha256Hasher.sha256("password-reset-token")),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         );
     }
 
@@ -372,12 +379,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(2)
+            LocalDateTime.now(clock).minusMinutes(2)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -421,12 +428,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             4,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(2)
+            LocalDateTime.now(clock).minusMinutes(2)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -470,12 +477,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             5,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(2)
+            LocalDateTime.now(clock).minusMinutes(2)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -519,12 +526,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().minusSeconds(1),
+            LocalDateTime.now(clock).minusSeconds(1),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(10)
+            LocalDateTime.now(clock).minusMinutes(10)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -568,12 +575,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             sha256Hasher.sha256("already-issued-token"),
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(1),
             null,
-            LocalDateTime.now().minusMinutes(2)
+            LocalDateTime.now(clock).minusMinutes(2)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -616,12 +623,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.USED,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             sha256Hasher.sha256("already-used-token"),
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(2),
-            LocalDateTime.now().minusMinutes(1),
-            LocalDateTime.now().minusMinutes(3)
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(2),
+            LocalDateTime.now(clock).minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(3)
         );
 
         when(memberMapper.findByEmail("user@example.com"))
@@ -660,12 +667,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(1),
             null,
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         Member member = createMember(
@@ -685,7 +692,7 @@ class PasswordResetServiceTest {
         when(memberMapper.updatePassword(eq(1L), any(String.class)))
             .thenReturn(1);
 
-        when(passwordResetVerificationMapper.markAsUsed(10L))
+        when(passwordResetVerificationMapper.markAsUsed(10L, LocalDateTime.now(clock)))
             .thenReturn(1);
 
         // when
@@ -701,7 +708,7 @@ class PasswordResetServiceTest {
         assertThat(encodedPassword).isNotEqualTo("newPassword123");
         assertThat(passwordEncoder.matches("newPassword123", encodedPassword)).isTrue();
 
-        verify(passwordResetVerificationMapper).markAsUsed(10L);
+        verify(passwordResetVerificationMapper).markAsUsed(10L, LocalDateTime.now(clock));
         verify(refreshTokenService).revokeAllByPasswordReset(1L);
     }
 
@@ -730,7 +737,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -751,12 +758,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.PENDING,
             0,
-            LocalDateTime.now().plusMinutes(5),
+            LocalDateTime.now(clock).plusMinutes(5),
             null,
             null,
             null,
             null,
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         when(passwordResetVerificationMapper.findByResetTokenHashForUpdate(resetTokenHash))
@@ -773,7 +780,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -794,12 +801,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.USED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(2),
-            LocalDateTime.now().minusMinutes(1),
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(2),
+            LocalDateTime.now(clock).minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         when(passwordResetVerificationMapper.findByResetTokenHashForUpdate(resetTokenHash))
@@ -816,7 +823,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_ALREADY_USED);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -837,12 +844,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().minusSeconds(1),
-            LocalDateTime.now().minusMinutes(10),
+            LocalDateTime.now(clock).minusSeconds(1),
+            LocalDateTime.now(clock).minusMinutes(10),
             null,
-            LocalDateTime.now().minusMinutes(10)
+            LocalDateTime.now(clock).minusMinutes(10)
         );
 
         when(passwordResetVerificationMapper.findByResetTokenHashForUpdate(resetTokenHash))
@@ -859,7 +866,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_EXPIRED);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -880,12 +887,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(1),
             null,
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         when(passwordResetVerificationMapper.findByResetTokenHashForUpdate(resetTokenHash))
@@ -905,7 +912,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -926,12 +933,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(1),
             null,
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         Member member = createMember(
@@ -961,7 +968,7 @@ class PasswordResetServiceTest {
         assertThat(exception.getErrorCode())
             .isEqualTo(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
 
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
         verify(refreshTokenService, never()).revokeAllByPasswordReset(any());
     }
 
@@ -1000,12 +1007,12 @@ class PasswordResetServiceTest {
             sha256Hasher.sha256("482913"),
             VerificationStatus.VERIFIED,
             0,
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).minusMinutes(1),
             resetTokenHash,
-            LocalDateTime.now().plusMinutes(10),
-            LocalDateTime.now().minusMinutes(1),
+            LocalDateTime.now(clock).plusMinutes(10),
+            LocalDateTime.now(clock).minusMinutes(1),
             null,
-            LocalDateTime.now().minusMinutes(1)
+            LocalDateTime.now(clock).minusMinutes(1)
         );
 
         Member member = createMember(
@@ -1033,7 +1040,7 @@ class PasswordResetServiceTest {
             .isEqualTo(ErrorCode.PASSWORD_SAME_AS_CURRENT);
 
         verify(memberMapper, never()).updatePassword(any(), any());
-        verify(passwordResetVerificationMapper, never()).markAsUsed(any());
+        verify(passwordResetVerificationMapper, never()).markAsUsed(any(), any());
     }
 
     private PasswordResetVerification createPasswordResetVerification(

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -28,9 +29,11 @@ import java.time.format.DateTimeParseException;
 public class BenefitReportController {
 
     private final BenefitReportService benefitReportService;
+    private final Clock clock;
 
-    public BenefitReportController(BenefitReportService benefitReportService) {
+    public BenefitReportController(BenefitReportService benefitReportService, Clock clock) {
         this.benefitReportService = benefitReportService;
+        this.clock = clock;
     }
 
     /**
@@ -52,7 +55,7 @@ public class BenefitReportController {
      */
     private YearMonth resolveBaseMonth(String yearMonth) {
         if (yearMonth == null || yearMonth.isBlank()) {
-            return YearMonth.from(LocalDate.now());
+            return YearMonth.from(LocalDate.now(clock));
         }
         try {
             return YearMonth.parse(yearMonth);

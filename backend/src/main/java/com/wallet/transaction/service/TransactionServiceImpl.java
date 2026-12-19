@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -25,9 +26,11 @@ import com.wallet.common.exception.BusinessException;
 public class TransactionServiceImpl implements TransactionService {
 
     private final TransactionMapper transactionMapper;
+    private final Clock clock;
 
-    public TransactionServiceImpl(TransactionMapper transactionMapper) {
+    public TransactionServiceImpl(TransactionMapper transactionMapper, Clock clock) {
         this.transactionMapper = transactionMapper;
+        this.clock = clock;
     }
 
     @Override
@@ -111,7 +114,7 @@ public class TransactionServiceImpl implements TransactionService {
          * expense INSERT, 취소 반영 UPDATE, 혜택 엔진 호출을 연결한다.
          */
 
-        String now = LocalDateTime.now()
+        String now = LocalDateTime.now(clock)
                 .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
 
         return new TransactionSyncResponse(now, 0, 0, 0);

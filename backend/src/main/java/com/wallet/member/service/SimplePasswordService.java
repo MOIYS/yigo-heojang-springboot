@@ -64,7 +64,8 @@ public class SimplePasswordService {
         }
 
         int usedCount = simplePasswordVerificationMapper.markAsUsed(
-            verification.getSimplePasswordVerificationId()
+            verification.getSimplePasswordVerificationId(),
+            LocalDateTime.now(clock)
         );
         if (usedCount == 0) {
             /*
@@ -215,7 +216,7 @@ public class SimplePasswordService {
         }
 
         if (verification.getChangeTokenExpiresAt() == null
-            || !verification.getChangeTokenExpiresAt().isAfter(LocalDateTime.now())) {
+            || !verification.getChangeTokenExpiresAt().isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.SIMPLE_PASSWORD_CHANGE_TOKEN_EXPIRED);
         }
     }

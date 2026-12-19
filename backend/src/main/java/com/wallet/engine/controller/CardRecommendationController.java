@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 
 /**
@@ -26,9 +27,11 @@ import java.time.LocalDate;
 public class CardRecommendationController {
 
     private final CardRecommendationService cardRecommendationService;
+    private final Clock clock;
 
-    public CardRecommendationController(CardRecommendationService cardRecommendationService) {
+    public CardRecommendationController(CardRecommendationService cardRecommendationService, Clock clock) {
         this.cardRecommendationService = cardRecommendationService;
+        this.clock = clock;
     }
 
     @GetMapping
@@ -36,7 +39,7 @@ public class CardRecommendationController {
             @AuthenticationPrincipal AuthenticatedMember member) {
 
         CardRecommendationResponse response =
-                cardRecommendationService.recommend(member.memberId(), LocalDate.now());
+                cardRecommendationService.recommend(member.memberId(), LocalDate.now(clock));
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

@@ -1,5 +1,6 @@
 package com.wallet.auth.service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Locale;
 
@@ -40,6 +41,7 @@ public class PasswordResetService {
     private final Sha256Hasher sha256Hasher;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
+    private final Clock clock;
 
     @Transactional
     public void sendResetCode(PasswordResetCodeRequest request) {
@@ -60,7 +62,7 @@ public class PasswordResetService {
 
         String verificationCode = verificationCodeGenerator.generateSixDigitCode();
         String verificationCodeHash = sha256Hasher.sha256(verificationCode);
-        LocalDateTime expiresAt = LocalDateTime.now()
+        LocalDateTime expiresAt = LocalDateTime.now(clock)
             .plusMinutes(VERIFICATION_CODE_EXPIRE_MINUTES);
 
         passwordResetVerificationMapper.expireActiveByMemberId(member.getMemberId());
@@ -112,13 +114,14 @@ public class PasswordResetService {
 
         String passwordResetToken = passwordResetTokenGenerator.generate();
         String resetTokenHash = sha256Hasher.sha256(passwordResetToken);
-        LocalDateTime resetTokenExpiresAt = LocalDateTime.now()
+        LocalDateTime resetTokenExpiresAt = LocalDateTime.now(clock)
             .plusMinutes(PASSWORD_RESET_TOKEN_EXPIRE_MINUTES);
 
         int updatedCount = passwordResetVerificationMapper.verify(
             verification.getPasswordResetVerificationId(),
             resetTokenHash,
-            resetTokenExpiresAt
+            resetTokenExpiresAt,
+            LocalDateTime.now(clock)
         );
 
         if (updatedCount == 0) {
@@ -164,7 +167,8 @@ public class PasswordResetService {
         }
 
         int usedCount = passwordResetVerificationMapper.markAsUsed(
-            verification.getPasswordResetVerificationId()
+            verification.getPasswordResetVerificationId(),
+            LocalDateTime.now(clock)
         );
 
         if (usedCount == 0) {
@@ -202,7 +206,7 @@ public class PasswordResetService {
     }
 
     private void validateCodeNotExpired(PasswordResetVerification verification) {
-        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now())) {
+        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now(clock))) {
             passwordResetVerificationMapper.expireVerificationCode(
                 verification.getPasswordResetVerificationId()
             );
@@ -230,7 +234,7 @@ public class PasswordResetService {
         LocalDateTime reissueAllowedAt = verification.getUpdatedAt()
             .plusSeconds(REISSUE_WAIT_SECONDS);
 
-        if (reissueAllowedAt.isAfter(LocalDateTime.now())) {
+        if (reissueAllowedAt.isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.PASSWORD_RESET_REISSUE_COOLDOWN);
         }
     }
@@ -262,7 +266,7 @@ public class PasswordResetService {
 
     private void validateResetTokenNotExpired(PasswordResetVerification verification) {
         if (verification.getResetTokenExpiresAt() == null
-            || !verification.getResetTokenExpiresAt().isAfter(LocalDateTime.now())) {
+            || !verification.getResetTokenExpiresAt().isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.PASSWORD_RESET_TOKEN_EXPIRED);
         }
     }

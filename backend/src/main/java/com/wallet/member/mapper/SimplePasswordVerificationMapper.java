@@ -33,10 +33,12 @@ public interface SimplePasswordVerificationMapper {
     int verify(
         @Param("simplePasswordVerificationId") Long simplePasswordVerificationId,
         @Param("changeTokenHash") String changeTokenHash,
-        @Param("changeTokenExpiresAt") LocalDateTime changeTokenExpiresAt
+        @Param("changeTokenExpiresAt") LocalDateTime changeTokenExpiresAt,
+        @Param("now") LocalDateTime now
     );
 
     int markAsUsed(
-        @Param("simplePasswordVerificationId") Long simplePasswordVerificationId
+        @Param("simplePasswordVerificationId") Long simplePasswordVerificationId,
+        @Param("now") LocalDateTime now
     );
 }

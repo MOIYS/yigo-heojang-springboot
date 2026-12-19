@@ -1,22 +1,33 @@
 package com.wallet.engine.service;
 
+import com.wallet.auth.security.AuthenticatedMember;
 import com.wallet.common.ErrorCode;
 import com.wallet.common.exception.BusinessException;
+import com.wallet.engine.controller.BenefitReportController;
 import com.wallet.engine.dto.CardMonthlyStatus;
 import com.wallet.engine.dto.PaymentSettlementResult;
 import com.wallet.engine.dto.SettlementCommand;
 import com.wallet.boot.WalletApplication;
+import com.wallet.payment.dto.PaymentQrCreateRequest;
+import com.wallet.payment.dto.PaymentQrPayRequest;
+import com.wallet.payment.dto.PaymentRequest;
+import com.wallet.payment.service.PaymentQrService;
+import com.wallet.payment.service.PaymentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.sql.DataSource;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -44,9 +55,22 @@ class SettlementServiceIntegrationTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 8, 15);
     private static final String BASE_MONTH = "2026-08";
     private static final String PREV_MONTH = "2026-07";
+    private static final LocalDateTime MONTH_START = LocalDateTime.parse("2026-08-01T00:30:00");
 
     @Autowired
     private SettlementService settlementService;
+
+    @Autowired
+    private PaymentService paymentService;
+
+    @Autowired
+    private PaymentQrService paymentQrService;
+
+    @Autowired
+    private BenefitReportController benefitReportController;
+
+    @TestBean(name = "systemClock", methodName = "monthStartClock", enforceOverride = true)
+    private Clock clock;
 
     private JdbcTemplate jdbc;
 
@@ -62,6 +86,53 @@ class SettlementServiceIntegrationTest {
     void setUp(@Autowired DataSource dataSource) {
         jdbc = new JdbcTemplate(dataSource);
         insertFixture();
+    }
+
+    @Test
+    @DisplayName("KST 월초에 승인한 일반 결제는 새 달의 정산과 기본 혜택 리포트에 반영된다")
+    void processPayment_usesNewMonthAtSeoulMonthStart() {
+        insertState(PREV_MONTH, 0, 350_000, 0);
+        var request = new PaymentRequest();
+        request.setUserCardId(userCardId);
+        request.setCategoryId(cafeCategoryId);
+        request.setMerchantId(starbucksMerchantId);
+        request.setMerchantName("IT정산스타벅스");
+        request.setPaymentAmount(10_000L);
+
+        var payment = paymentService.processPayment(memberId, request);
+
+        assertPaymentAssignedToNewMonth(payment.getExpenseId());
+    }
+
+    @Test
+    @DisplayName("KST 월초에 승인한 QR 결제는 새 달의 정산과 기본 혜택 리포트에 반영된다")
+    void payWithQr_usesNewMonthAtSeoulMonthStart() {
+        insertState(PREV_MONTH, 0, 350_000, 0);
+        var create = new PaymentQrCreateRequest();
+        create.setUserCardId(userCardId);
+        create.setPaymentAmount(10_000L);
+        var qr = paymentQrService.createPaymentQr(memberId, create);
+        var request = new PaymentQrPayRequest();
+        request.setCategoryId(cafeCategoryId);
+        request.setMerchantId(starbucksMerchantId);
+        request.setMerchantName("IT정산스타벅스");
+
+        var payment = paymentQrService.payWithQr(memberId, qr.getQrToken(), request);
+
+        assertPaymentAssignedToNewMonth(payment.getExpenseId());
+    }
+
+    private void assertPaymentAssignedToNewMonth(long expenseId) {
+        assertThat(jdbc.queryForObject("SELECT payment_date FROM expense WHERE expense_id = ?",
+            LocalDateTime.class, expenseId)).isEqualTo(MONTH_START);
+        assertThat(stateVal("current_performance_amount", BASE_MONTH)).isEqualTo(10_000L);
+        var report = benefitReportController.getReport(new AuthenticatedMember(memberId), null).getBody().getData();
+        assertThat(report.getYearMonth()).isEqualTo(BASE_MONTH);
+        assertThat(report.getTotalBenefitAmount()).isEqualTo(1_000L);
+    }
+
+    private static Clock monthStartClock() {
+        return Clock.fixed(Instant.parse("2026-07-31T15:30:00Z"), ZoneId.of("Asia/Seoul"));
     }
 
     // ── 가산 ───────────────────────────────────────────────────────────────

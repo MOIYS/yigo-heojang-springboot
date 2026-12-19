@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -31,9 +32,11 @@ import java.time.format.DateTimeParseException;
 public class CardStatusController {
 
     private final CardStatusService cardStatusService;
+    private final Clock clock;
 
-    public CardStatusController(CardStatusService cardStatusService) {
+    public CardStatusController(CardStatusService cardStatusService, Clock clock) {
         this.cardStatusService = cardStatusService;
+        this.clock = clock;
     }
 
     /**
@@ -74,7 +77,7 @@ public class CardStatusController {
      */
     private YearMonth resolveBaseMonth(String yearMonth) {
         if (yearMonth == null || yearMonth.isBlank()) {
-            return YearMonth.from(LocalDate.now());
+            return YearMonth.from(LocalDate.now(clock));
         }
         try {
             return YearMonth.parse(yearMonth);
