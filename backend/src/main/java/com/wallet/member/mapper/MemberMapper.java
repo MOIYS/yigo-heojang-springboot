@@ -13,6 +13,7 @@ public interface MemberMapper {
 
     Member findById(@Param("memberId") Long memberId);
     Member findByIdForUpdate(@Param("memberId") Long memberId);
+    Member findByIdIncludingWithdrawnForUpdate(@Param("memberId") Long memberId);
 
     boolean existsByEmail(@Param("email") String email);
 

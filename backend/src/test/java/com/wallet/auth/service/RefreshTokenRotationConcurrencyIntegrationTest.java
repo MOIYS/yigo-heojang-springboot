@@ -1,7 +1,10 @@
 package com.wallet.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import jakarta.servlet.http.Cookie;
 import javax.sql.DataSource;
@@ -48,6 +52,9 @@ import org.springframework.web.context.WebApplicationContext;
 import com.wallet.auth.support.RefreshTokenGenerator;
 import com.wallet.boot.WalletApplication;
 import com.wallet.common.util.Sha256Hasher;
+import com.wallet.member.domain.WithdrawalReasonType;
+import com.wallet.member.dto.MemberWithdrawRequest;
+import com.wallet.member.service.MemberService;
 
 @SpringBootTest(
     classes = WalletApplication.class,
@@ -59,6 +66,7 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
     private static final Instant START = START_KST.atZone(KST).toInstant();
     private static final String COOKIE = "refreshToken";
     private static final String PASSWORD = "password123!";
+    private static final String NEW_PASSWORD = "changed123!";
     private static final long GRACE_SECONDS = 60;
     private static final int TIMEOUT_SECONDS = 15;
 
@@ -68,11 +76,14 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
     @Autowired
     private WebApplicationContext webApplicationContext;
 
-    @Autowired
+    @MockitoSpyBean
     private PasswordEncoder passwordEncoder;
 
     @Autowired
     private Sha256Hasher sha256Hasher;
+
+    @Autowired
+    private MemberService memberService;
 
     @TestBean(name = "systemClock", methodName = "rotationTestClock", enforceOverride = true)
     private Clock systemClock;
@@ -87,6 +98,7 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
     private JdbcTemplate jdbc;
     private String email;
     private Long memberId;
+    private String withdrawalTermCode;
     private ControlledClock clock;
 
     @BeforeEach
@@ -109,6 +121,16 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
         if (email != null) {
             jdbc.update("DELETE FROM password_reset_verification WHERE member_id = ?", memberId);
             jdbc.update("DELETE FROM refresh_token WHERE member_id = ?", memberId);
+            if (withdrawalTermCode != null) {
+                jdbc.update("DELETE FROM member_term_agreement WHERE member_id = ?", memberId);
+                jdbc.update("DELETE FROM member_withdrawal WHERE member_id = ?", memberId);
+                jdbc.update("DELETE FROM member_withdrawal_archive WHERE member_id = ?", memberId);
+                jdbc.update(
+                    "DELETE FROM term_version WHERE term_id = (SELECT term_id FROM term WHERE term_code = ?)",
+                    withdrawalTermCode
+                );
+                jdbc.update("DELETE FROM term WHERE term_code = ?", withdrawalTermCode);
+            }
             jdbc.update("DELETE FROM member WHERE member_id = ?", memberId);
         }
     }
@@ -345,13 +367,102 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
         assertThat(tokenCount()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("비밀번호 재설정이 먼저 커밋되면 경합한 로그인은 자격 증명 불일치로 거부된다")
+    void login_rejectsCredentials_whenPasswordResetCommitsFirst() throws Exception {
+        String resetToken = verifiedPasswordResetToken();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); Gate verifying = new Gate()) {
+            pauseAfterLoginPasswordCheck(verifying);
+            Future<ResultActions> login = executor.submit(this::performLogin);
+            verifying.awaitArrival();
+
+            resetPassword(resetToken).andExpect(status().isOk());
+            verifying.release();
+            finish(login).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("LOGIN_CREDENTIAL_MISMATCH"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        }
+
+        assertThat(activeTokenCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("로그인이 먼저 커밋되면 비밀번호 재설정이 로그인에서 발급한 리프레시 토큰을 폐기한다")
+    void resetPassword_revokesLoginRefreshToken_whenLoginCommitsFirst() throws Exception {
+        String resetToken = verifiedPasswordResetToken();
+        CountDownLatch resetPasswordEncoded = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            Object hash = invocation.callRealMethod();
+            resetPasswordEncoded.countDown();
+            return hash;
+        }).when(passwordEncoder).encode(NEW_PASSWORD);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2); Gate issuing = new Gate()) {
+            Future<String> login = executor.submit(() -> {
+                // createFamily가 토큰을 저장하기 직전 시각을 읽을 때 멈춘다.
+                clock.pauseOnRead(1, issuing);
+                return login();
+            });
+            issuing.awaitArrival();
+
+            Future<MvcResult> reset = executor.submit(
+                () -> resetPassword(resetToken).andExpect(status().isOk()).andReturn()
+            );
+            await(resetPasswordEncoded);
+            assertThatThrownBy(() -> reset.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+
+            issuing.release();
+            String newRefreshToken = finish(login);
+            finish(reset);
+
+            assertThat(reason(newRefreshToken)).isEqualTo("PASSWORD_RESET");
+            assertThat(activeTokenCount()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("회원 탈퇴가 먼저 커밋되면 경합한 로그인은 탈퇴 회원 오류로 거부된다")
+    void login_rejectsMember_whenWithdrawalCommitsFirst() throws Exception {
+        Long termVersionId = createWithdrawalTermVersion();
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); Gate verifying = new Gate()) {
+            pauseAfterLoginPasswordCheck(verifying);
+            Future<ResultActions> login = executor.submit(this::performLogin);
+            verifying.awaitArrival();
+
+            memberService.withdraw(
+                memberId, new MemberWithdrawRequest(PASSWORD, WithdrawalReasonType.LOW_USAGE, null, termVersionId)
+            );
+            verifying.release();
+            finish(login).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MEMBER_WITHDRAWN"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        }
+
+        assertThat(activeTokenCount()).isZero();
+    }
+
+    private void pauseAfterLoginPasswordCheck(Gate gate) {
+        doAnswer(invocation -> {
+            boolean matches = (boolean) invocation.callRealMethod();
+            if (matches) {
+                gate.pause();
+            }
+            return matches;
+        }).doCallRealMethod().when(passwordEncoder).matches(eq(PASSWORD), anyString());
+    }
+
     private String login() throws Exception {
-        return tokenFrom(mockMvc.perform(post("/api/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"email":"%s","password":"%s"}
-                    """.formatted(email, PASSWORD)))
-            .andExpect(status().isOk()).andReturn());
+        return tokenFrom(performLogin().andExpect(status().isOk()).andReturn());
+    }
+
+    private ResultActions performLogin() throws Exception {
+        return mockMvc.perform(post("/api/auth/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {"email":"%s","password":"%s"}
+                """.formatted(email, PASSWORD)));
     }
 
     private String rotate(String token) throws Exception {
@@ -370,8 +481,8 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
         return mockMvc.perform(post("/api/auth/password/resets")
             .contentType(MediaType.APPLICATION_JSON)
             .content("""
-                {"passwordResetToken":"%s","newPassword":"changed123!"}
-                """.formatted(resetToken)));
+                {"passwordResetToken":"%s","newPassword":"%s"}
+                """.formatted(resetToken, NEW_PASSWORD)));
     }
 
     private String verifiedPasswordResetToken() {
@@ -385,6 +496,22 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
             """, memberId, sha256Hasher.sha256("123456"), now.plusMinutes(5),
             sha256Hasher.sha256(token), now.plusMinutes(5), now);
         return token;
+    }
+
+    private Long createWithdrawalTermVersion() {
+        withdrawalTermCode = "IT_LOGIN_WITHDRAWAL_" + memberId;
+        jdbc.update("""
+            INSERT INTO term (term_code, term_scope, term_name, is_required, term_status)
+            VALUES (?, 'WITHDRAWAL', '탈퇴 안내', 1, 'ACTIVE')
+            """, withdrawalTermCode);
+        jdbc.update("""
+            INSERT INTO term_version (term_id, version, content, effective_started_at)
+            SELECT term_id, '1.0', '탈퇴 안내', NOW() FROM term WHERE term_code = ?
+            """, withdrawalTermCode);
+        return jdbc.queryForObject("""
+            SELECT tv.term_version_id FROM term_version tv
+            INNER JOIN term t ON t.term_id = tv.term_id WHERE t.term_code = ?
+            """, Long.class, withdrawalTermCode);
     }
 
     private void assertConflict(String token) throws Exception {

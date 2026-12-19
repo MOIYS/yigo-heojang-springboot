@@ -94,6 +94,8 @@ class AuthServiceTest {
 
         when(memberMapper.findByEmail("user@example.com"))
             .thenReturn(member);
+        when(memberMapper.findByIdIncludingWithdrawnForUpdate(member.getMemberId()))
+            .thenReturn(member);
 
         when(jwtTokenProvider.createAccessToken(member))
             .thenReturn("access.token.value");
