@@ -1,4 +1,5 @@
 SET NAMES utf8mb4;
+SET SESSION time_zone = '+09:00';
 SET @member_email := CONCAT('newman-member-', @api_test_run_id, '@example.invalid');
 SET @signup_email := CONCAT('newman-signup-', @api_test_run_id, '@example.invalid');
 SET @signup_token := CONCAT('newman-signup-token-', @api_test_run_id);
