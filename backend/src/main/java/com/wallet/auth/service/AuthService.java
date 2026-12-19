@@ -103,6 +103,17 @@ public class AuthService {
 
         validateLoginMember(request, member);
 
+        Member lockedMember = memberMapper.findByIdIncludingWithdrawnForUpdate(member.getMemberId());
+        if (lockedMember == null) {
+            throw new BusinessException(ErrorCode.LOGIN_CREDENTIAL_MISMATCH);
+        }
+        // 탈퇴 시 비밀번호 해시도 익명화되므로 탈퇴 상태를 먼저 판정한다.
+        if (!"WITHDRAWN".equals(lockedMember.getMemberStatus())
+            && !member.getPassword().equals(lockedMember.getPassword())) {
+            throw new BusinessException(ErrorCode.LOGIN_CREDENTIAL_MISMATCH);
+        }
+        validateActiveMember(lockedMember);
+
         String accessToken = jwtTokenProvider.createAccessToken(member);
         String refreshToken = refreshTokenGenerator.generate();
 
