@@ -12,7 +12,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Service
@@ -20,10 +24,12 @@ public class PaymentQrService {
 
     private final PaymentQrMapper paymentQrMapper;
     private final PaymentQrPaymentExecutor paymentExecutor;
+    private final Clock clock;
 
-    public PaymentQrService(PaymentQrMapper paymentQrMapper, PaymentQrPaymentExecutor paymentExecutor) {
+    public PaymentQrService(PaymentQrMapper paymentQrMapper, PaymentQrPaymentExecutor paymentExecutor, Clock clock) {
         this.paymentQrMapper = paymentQrMapper;
         this.paymentExecutor = paymentExecutor;
+        this.clock = clock;
     }
 
     public PaymentQrCreateResponse createPaymentQr(
@@ -50,8 +56,9 @@ public class PaymentQrService {
                 .toString()
                 .replace("-", "");
 
-        java.time.LocalDateTime expiresAt = java.time.LocalDateTime.now().plusMinutes(5);
-        Timestamp expiresAtTimestamp = Timestamp.valueOf(expiresAt);
+        Instant expiry = clock.instant().plus(5, ChronoUnit.MINUTES);
+        LocalDateTime expiresAt = LocalDateTime.ofInstant(expiry, clock.getZone());
+        Timestamp expiresAtTimestamp = Timestamp.from(expiry);
 
         PaymentQrInsertParam param = new PaymentQrInsertParam(
                 qrToken,
@@ -108,7 +115,7 @@ public class PaymentQrService {
     }
 
     private boolean isExpired(PaymentQrRecord qr) {
-        Timestamp now = new Timestamp(System.currentTimeMillis());
+        Timestamp now = Timestamp.from(clock.instant());
         return qr.getExpiresAt().before(now);
     }
 

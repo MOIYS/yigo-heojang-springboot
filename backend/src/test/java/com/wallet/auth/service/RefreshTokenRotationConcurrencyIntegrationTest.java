@@ -31,14 +31,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockCookie;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,7 +50,7 @@ import com.wallet.boot.WalletApplication;
 import com.wallet.common.util.Sha256Hasher;
 
 @SpringBootTest(
-    classes = {WalletApplication.class, RefreshTokenRotationConcurrencyIntegrationTest.TestClockConfiguration.class},
+    classes = WalletApplication.class,
     properties = "auth.refresh-token.rotation-grace-seconds=60"
 )
 class RefreshTokenRotationConcurrencyIntegrationTest {
@@ -76,8 +74,8 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
     @Autowired
     private Sha256Hasher sha256Hasher;
 
-    @Autowired
-    private ControlledClock clock;
+    @TestBean(name = "systemClock", methodName = "rotationTestClock", enforceOverride = true)
+    private Clock systemClock;
 
     @MockitoSpyBean
     private RefreshTokenGenerator refreshTokenGenerator;
@@ -89,9 +87,11 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
     private JdbcTemplate jdbc;
     private String email;
     private Long memberId;
+    private ControlledClock clock;
 
     @BeforeEach
     void setUp() {
+        clock = (ControlledClock) systemClock;
         clock.set(START);
         jdbc = new JdbcTemplate(dataSource);
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
@@ -282,7 +282,8 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
              Gate resetting = new Gate();
              Gate lookupGate = new Gate()) {
             Future<MvcResult> reset = executor.submit(() -> {
-                clock.pauseOnRead(1, resetting);
+                // 만료 검사와 사용 완료 처리 뒤의 리프레시 토큰 폐기에서 멈춘다.
+                clock.pauseOnRead(3, resetting);
                 return resetPassword(resetToken).andExpect(status().isOk()).andReturn();
             });
             resetting.awaitArrival();
@@ -375,7 +376,7 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
 
     private String verifiedPasswordResetToken() {
         String token = UUID.randomUUID().toString();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(clock);
         jdbc.update("""
             INSERT INTO password_reset_verification
                (member_id, verification_code_hash, verification_status, verification_code_expires_at,
@@ -470,13 +471,8 @@ class RefreshTokenRotationConcurrencyIntegrationTest {
         }
     }
 
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestClockConfiguration {
-        @Bean
-        @Primary
-        ControlledClock rotationTestClock() {
-            return new ControlledClock();
-        }
+    private static ControlledClock rotationTestClock() {
+        return new ControlledClock();
     }
 
     static final class ControlledClock extends Clock {

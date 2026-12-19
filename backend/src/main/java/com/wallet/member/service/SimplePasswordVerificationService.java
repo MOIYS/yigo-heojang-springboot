@@ -1,5 +1,6 @@
 package com.wallet.member.service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 import lombok.RequiredArgsConstructor;
@@ -36,6 +37,7 @@ public class SimplePasswordVerificationService {
     private final VerificationCodeGenerator verificationCodeGenerator;
     private final VerificationTokenGenerator verificationTokenGenerator;
     private final Sha256Hasher sha256Hasher;
+    private final Clock clock;
 
     @Transactional
     public SimplePasswordEmailVerificationResponse sendVerificationCode(Long memberId) {
@@ -56,7 +58,7 @@ public class SimplePasswordVerificationService {
 
         String verificationCode = verificationCodeGenerator.generateSixDigitCode();
         String verificationCodeHash = sha256Hasher.sha256(verificationCode);
-        LocalDateTime expiresAt = LocalDateTime.now()
+        LocalDateTime expiresAt = LocalDateTime.now(clock)
             .plusMinutes(VERIFICATION_CODE_EXPIRE_MINUTES);
 
         simplePasswordVerificationMapper.expireActiveByMemberId(memberId);
@@ -110,13 +112,14 @@ public class SimplePasswordVerificationService {
 
         String changeToken = verificationTokenGenerator.generate();
         String changeTokenHash = sha256Hasher.sha256(changeToken);
-        LocalDateTime changeTokenExpiresAt = LocalDateTime.now()
+        LocalDateTime changeTokenExpiresAt = LocalDateTime.now(clock)
             .plusMinutes(CHANGE_TOKEN_EXPIRE_MINUTES);
 
         int updatedCount = simplePasswordVerificationMapper.verify(
             verification.getSimplePasswordVerificationId(),
             changeTokenHash,
-            changeTokenExpiresAt
+            changeTokenExpiresAt,
+            LocalDateTime.now(clock)
         );
         if (updatedCount == 0) {
             throw new BusinessException(ErrorCode.SIMPLE_PASSWORD_VERIFICATION_FAILED);
@@ -153,7 +156,7 @@ public class SimplePasswordVerificationService {
 
         LocalDateTime reissueAllowedAt = verification.getUpdatedAt()
             .plusSeconds(REISSUE_WAIT_SECONDS);
-        if (reissueAllowedAt.isAfter(LocalDateTime.now())) {
+        if (reissueAllowedAt.isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.SIMPLE_PASSWORD_VERIFICATION_REISSUE_COOLDOWN);
         }
     }
@@ -186,7 +189,7 @@ public class SimplePasswordVerificationService {
     }
 
     private void validateCodeNotExpired(SimplePasswordVerification verification) {
-        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now())) {
+        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now(clock))) {
             simplePasswordVerificationMapper.expireVerificationCode(
                 verification.getSimplePasswordVerificationId()
             );

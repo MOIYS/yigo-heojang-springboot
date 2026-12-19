@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import java.time.Clock;
 import java.time.LocalDate;
 
 /**
@@ -22,16 +23,18 @@ import java.time.LocalDate;
  * 취소(차감)만 외부(카드사/마이데이터)에서 유입되는 사실이라 REST 엔드포인트를 둔다.
  *
  * 회원 id는 회원 인증 정보에서 가져와 다른 회원의 소비내역 취소를 막는다.
- * 기준일(LocalDate.now())도 여기서 정해 서비스에 넘겨, 서비스·계산기를 시계에서 떼어 둔다.
+ * 기준일(LocalDate.now(clock))도 여기서 정해 서비스에 넘겨, 서비스·계산기를 시계에서 떼어 둔다.
  */
 @RestController
 @RequestMapping("/api/settlements")
 public class SettlementController {
 
     private final SettlementService settlementService;
+    private final Clock clock;
 
-    public SettlementController(SettlementService settlementService) {
+    public SettlementController(SettlementService settlementService, Clock clock) {
         this.settlementService = settlementService;
+        this.clock = clock;
     }
 
     /**
@@ -43,7 +46,7 @@ public class SettlementController {
             @Valid @RequestBody SettlementCancelRequest request) {
 
         CardMonthlyStatus status =
-                settlementService.cancelPayment(member.memberId(), request.getExpenseId(), LocalDate.now());
+                settlementService.cancelPayment(member.memberId(), request.getExpenseId(), LocalDate.now(clock));
 
         return ResponseEntity.ok(ApiResponse.success(status));
     }

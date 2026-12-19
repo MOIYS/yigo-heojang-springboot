@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import java.time.Clock;
 import java.time.LocalDate;
 
 /**
@@ -22,7 +23,7 @@ import java.time.LocalDate;
  *
  * 회원 id는 회원 인증 정보에서 가져온다.
  *
- * 기준일(LocalDate.now())도 여기서 정해 서비스에 넘긴다 — 서비스와 계산기를 시계에서
+ * 기준일(LocalDate.now(clock))도 여기서 정해 서비스에 넘긴다 — 서비스와 계산기를 시계에서
  * 떼어 두면 "특정 날짜 기준" 테스트를 날짜 조작 없이 할 수 있다.
  */
 @RestController
@@ -30,9 +31,11 @@ import java.time.LocalDate;
 public class RecommendationController {
 
     private final RecommendationService recommendationService;
+    private final Clock clock;
 
-    public RecommendationController(RecommendationService recommendationService) {
+    public RecommendationController(RecommendationService recommendationService, Clock clock) {
         this.recommendationService = recommendationService;
+        this.clock = clock;
     }
 
     /**
@@ -46,7 +49,7 @@ public class RecommendationController {
             @Valid @RequestBody RecommendationRequest request) {
 
         RecommendationResponse response =
-                recommendationService.recommend(member.memberId(), request, LocalDate.now());
+                recommendationService.recommend(member.memberId(), request, LocalDate.now(clock));
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

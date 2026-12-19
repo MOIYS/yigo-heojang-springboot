@@ -9,7 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +33,8 @@ import com.wallet.member.mapper.MemberMapper;
 import com.wallet.member.mapper.SimplePasswordVerificationMapper;
 
 class SimplePasswordVerificationServiceTest {
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), ZoneId.of("Asia/Seoul"));
     private final SimplePasswordVerificationMapper verificationMapper =
         mock(SimplePasswordVerificationMapper.class);
     private final MemberMapper memberMapper = mock(MemberMapper.class);
@@ -48,7 +53,8 @@ class SimplePasswordVerificationServiceTest {
             emailSender,
             codeGenerator,
             tokenGenerator,
-            sha256Hasher
+            sha256Hasher,
+            clock
         );
     }
 
@@ -82,10 +88,10 @@ class SimplePasswordVerificationServiceTest {
             .thenReturn(verification(
                 VerificationStatus.PENDING,
                 0,
-                LocalDateTime.now().plusMinutes(1)
+                LocalDateTime.now(clock).plusMinutes(1)
             ));
         when(tokenGenerator.generate()).thenReturn("change-token");
-        when(verificationMapper.verify(eq(10L), any(), any())).thenReturn(1);
+        when(verificationMapper.verify(eq(10L), any(), any(), eq(LocalDateTime.now(clock)))).thenReturn(1);
 
         var response = service.verifyCode(
             1L,
@@ -97,7 +103,8 @@ class SimplePasswordVerificationServiceTest {
         verify(verificationMapper).verify(
             eq(10L),
             eq(sha256Hasher.sha256("change-token")),
-            any(LocalDateTime.class)
+            any(LocalDateTime.class),
+            eq(LocalDateTime.now(clock))
         );
     }
 
@@ -109,7 +116,7 @@ class SimplePasswordVerificationServiceTest {
             .thenReturn(verification(
                 VerificationStatus.PENDING,
                 0,
-                LocalDateTime.now().plusMinutes(1)
+                LocalDateTime.now(clock).plusMinutes(1)
             ));
 
         BusinessException exception = assertThrows(
@@ -123,7 +130,7 @@ class SimplePasswordVerificationServiceTest {
         assertThat(exception.getErrorCode())
             .isEqualTo(ErrorCode.SIMPLE_PASSWORD_VERIFICATION_CODE_INVALID);
         verify(verificationMapper).increaseFailedAttemptCount(10L);
-        verify(verificationMapper, never()).verify(any(), any(), any());
+        verify(verificationMapper, never()).verify(any(), any(), any(), any());
     }
 
     @Test
@@ -134,7 +141,7 @@ class SimplePasswordVerificationServiceTest {
             .thenReturn(verification(
                 VerificationStatus.PENDING,
                 0,
-                LocalDateTime.now().minusSeconds(1)
+                LocalDateTime.now(clock).minusSeconds(1)
             ));
 
         BusinessException exception = assertThrows(
@@ -174,7 +181,7 @@ class SimplePasswordVerificationServiceTest {
         ReflectionTestUtils.setField(verification, "verificationStatus", status);
         ReflectionTestUtils.setField(verification, "failedAttemptCount", failedAttemptCount);
         ReflectionTestUtils.setField(verification, "verificationCodeExpiresAt", expiresAt);
-        ReflectionTestUtils.setField(verification, "updatedAt", LocalDateTime.now().minusMinutes(2));
+        ReflectionTestUtils.setField(verification, "updatedAt", LocalDateTime.now(clock).minusMinutes(2));
         return verification;
     }
 }

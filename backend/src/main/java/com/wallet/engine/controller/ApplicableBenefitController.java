@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.LocalDate;
 
 /**
@@ -27,9 +28,11 @@ import java.time.LocalDate;
 public class ApplicableBenefitController {
 
     private final ApplicableBenefitService applicableBenefitService;
+    private final Clock clock;
 
-    public ApplicableBenefitController(ApplicableBenefitService applicableBenefitService) {
+    public ApplicableBenefitController(ApplicableBenefitService applicableBenefitService, Clock clock) {
         this.applicableBenefitService = applicableBenefitService;
+        this.clock = clock;
     }
 
     /**
@@ -44,7 +47,7 @@ public class ApplicableBenefitController {
             @RequestParam(required = false) Long categoryId) {
 
         ApplicableBenefitResponse response =
-                applicableBenefitService.lookup(member.memberId(), merchantId, categoryId, LocalDate.now());
+                applicableBenefitService.lookup(member.memberId(), merchantId, categoryId, LocalDate.now(clock));
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

@@ -1,5 +1,7 @@
 package com.wallet.payment.dto;
 
+import java.time.LocalDateTime;
+
 public class PaymentQrPayParam {
 
     private Long memberId;
@@ -8,6 +10,7 @@ public class PaymentQrPayParam {
     private String merchantName;
     private Long categoryId;
     private Long paymentAmount;
+    private LocalDateTime paymentDate;
 
     private Long expenseId;
     private Long paymentId;
@@ -50,6 +53,14 @@ public class PaymentQrPayParam {
 
     public void setCategoryId(Long categoryId) {
         this.categoryId = categoryId;
+    }
+
+    public LocalDateTime getPaymentDate() {
+        return paymentDate;
+    }
+
+    public void setPaymentDate(LocalDateTime paymentDate) {
+        this.paymentDate = paymentDate;
     }
 
     public Long getPaymentAmount() {

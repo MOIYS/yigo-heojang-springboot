@@ -1,5 +1,7 @@
 package com.wallet.payment.dto;
 
+import java.time.LocalDateTime;
+
 public class PaymentCommand {
 
     private Long paymentId;
@@ -10,6 +12,7 @@ public class PaymentCommand {
     private Long merchantId;
     private String merchantName;
     private Long paymentAmount;
+    private LocalDateTime paymentDate;
     private String paymentStatus;
     private String paymentChannel;
     private String isRecommendBased;
@@ -38,6 +41,14 @@ public class PaymentCommand {
 
     public String getMerchantName() { return merchantName; }
     public void setMerchantName(String merchantName) { this.merchantName = merchantName; }
+
+    public LocalDateTime getPaymentDate() {
+        return paymentDate;
+    }
+
+    public void setPaymentDate(LocalDateTime paymentDate) {
+        this.paymentDate = paymentDate;
+    }
 
     public Long getPaymentAmount() { return paymentAmount; }
     public void setPaymentAmount(Long paymentAmount) { this.paymentAmount = paymentAmount; }

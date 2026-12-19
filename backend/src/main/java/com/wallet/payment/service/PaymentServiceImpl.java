@@ -12,7 +12,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Set;
 
 @Service
@@ -20,10 +22,12 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final PaymentMapper paymentMapper;
     private final SettlementService settlementService;
+    private final Clock clock;
 
-    public PaymentServiceImpl(PaymentMapper paymentMapper, SettlementService settlementService) {
+    public PaymentServiceImpl(PaymentMapper paymentMapper, SettlementService settlementService, Clock clock) {
         this.paymentMapper = paymentMapper;
         this.settlementService = settlementService;
+        this.clock = clock;
     }
 
     @Override
@@ -60,12 +64,14 @@ public class PaymentServiceImpl implements PaymentService {
         command.setInterestFreeYn("INSTALLMENT".equals(command.getTransactionType())
                 ? defaultValue(request.getInterestFreeYn(), "N") : "N");
 
+        LocalDateTime paymentDate = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        command.setPaymentDate(paymentDate);
         paymentMapper.insertExpense(command);
         Long cardId = paymentMapper.selectCardIdByUserCardId(command.getUserCardId());
         PaymentSettlementResult settlement = settlementService.applyPayment(new SettlementCommand(
                 command.getUserCardId(), cardId, command.getCategoryId(), command.getMerchantId(),
                 command.getPaymentAmount(), command.getPaymentType(),
-                "Y".equals(command.getInterestFreeYn()), LocalDateTime.now()));
+                "Y".equals(command.getInterestFreeYn()), paymentDate));
         paymentMapper.updateExpenseSettlement(
                 command.getExpenseId(), settlement.appliedBenefitId(), settlement.discountAmount());
         paymentMapper.insertPayment(command);

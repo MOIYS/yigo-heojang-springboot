@@ -1,5 +1,6 @@
 package com.wallet.auth.service;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Locale;
 
@@ -44,6 +45,7 @@ public class SignupEmailVerificationService {
     private final VerificationCodeGenerator verificationCodeGenerator;
     private final VerificationTokenGenerator verificationTokenGenerator;
     private final Sha256Hasher sha256Hasher;
+    private final Clock clock;
 
     // 회원가입 이메일 인증 코드를 발송
     @Transactional
@@ -61,7 +63,7 @@ public class SignupEmailVerificationService {
 
         String verificationCode = verificationCodeGenerator.generateSixDigitCode();
         String verificationCodeHash = sha256Hasher.sha256(verificationCode);
-        LocalDateTime expiresAt = LocalDateTime.now()
+        LocalDateTime expiresAt = LocalDateTime.now(clock)
             .plusMinutes(VERIFICATION_CODE_EXPIRE_MINUTES);
 
         if (existingVerification == null) {
@@ -123,13 +125,14 @@ public class SignupEmailVerificationService {
 
         String signupVerificationToken = verificationTokenGenerator.generate();
         String signupTokenHash = sha256Hasher.sha256(signupVerificationToken);
-        LocalDateTime signupTokenExpiresAt = LocalDateTime.now()
+        LocalDateTime signupTokenExpiresAt = LocalDateTime.now(clock)
             .plusMinutes(SIGNUP_TOKEN_EXPIRE_MINUTES);
 
         int updatedCount = signupEmailVerificationMapper.verify(
             verification.getSignupEmailVerificationId(),
             signupTokenHash,
-            signupTokenExpiresAt
+            signupTokenExpiresAt,
+            LocalDateTime.now(clock)
         );
 
         if (updatedCount != 1) {
@@ -165,7 +168,10 @@ public class SignupEmailVerificationService {
     // 최종 회원가입 성공 후 이메일 인증 정보를 사용 완료 처리
     @Transactional
     public void markAsUsed(Long signupEmailVerificationId) {
-        int updatedCount = signupEmailVerificationMapper.markAsUsed(signupEmailVerificationId);
+        int updatedCount = signupEmailVerificationMapper.markAsUsed(
+            signupEmailVerificationId,
+            LocalDateTime.now(clock)
+        );
 
         if (updatedCount != 1) {
             throw new BusinessException(ErrorCode.SIGNUP_VERIFICATION_TOKEN_INVALID);
@@ -186,7 +192,7 @@ public class SignupEmailVerificationService {
         LocalDateTime reissueAllowedAt = verification.getUpdatedAt()
             .plusSeconds(REISSUE_WAIT_SECONDS);
 
-        if (reissueAllowedAt.isAfter(LocalDateTime.now())) {
+        if (reissueAllowedAt.isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.SIGNUP_EMAIL_VERIFICATION_REQUEST_TOO_FREQUENT);
         }
     }
@@ -210,7 +216,7 @@ public class SignupEmailVerificationService {
     }
 
     private void validateVerificationCodeNotExpired(SignupEmailVerification verification) {
-        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now())) {
+        if (!verification.getVerificationCodeExpiresAt().isAfter(LocalDateTime.now(clock))) {
             signupEmailVerificationMapper.expireVerificationCode(
                 verification.getSignupEmailVerificationId()
             );
@@ -240,7 +246,7 @@ public class SignupEmailVerificationService {
 
     private void validateSignupTokenNotExpired(SignupEmailVerification verification) {
         if (verification.getSignupTokenExpiresAt() == null
-            || !verification.getSignupTokenExpiresAt().isAfter(LocalDateTime.now())) {
+            || !verification.getSignupTokenExpiresAt().isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(ErrorCode.SIGNUP_VERIFICATION_TOKEN_EXPIRED);
         }
     }

@@ -48,7 +48,7 @@
                    #{merchantId},
                    #{merchantName},
                    #{paymentAmount},
-                   NOW(),
+                   #{paymentDate},
                    'PAYMENT',
                    'APPROVED',
                    'CONFIRMED',
