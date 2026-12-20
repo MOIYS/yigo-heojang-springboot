@@ -21,7 +21,12 @@ import org.springframework.http.ResponseEntity;
 import tools.jackson.databind.json.JsonMapper;
 
 @AutoConfigureTestRestTemplate
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "management.server.port=0",
+    "mail.host=localhost",
+    "mail.port=2525",
+    "mail.smtp.connectiontimeout=1000"
+})
 class ActuatorPrometheusIntegrationTest {
     private static final List<String> REQUIRED_METRICS = List.of(
         "http_server_requests_seconds_count", "jvm_memory_used_bytes", "hikaricp_connections_active",
@@ -94,11 +99,11 @@ class ActuatorPrometheusIntegrationTest {
     }
 
     @Test
-    @DisplayName("상태 확인 응답은 종합 상태만 반환한다")
-    void health_returnsOnlyStatus() {
+    @DisplayName("메일 서버에 연결할 수 없어도 상태 확인은 200과 UP 상태만 반환한다")
+    void health_returnsUp_whenMailServerIsUnavailable() {
         var response = getManagement("/actuator/health");
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getStatusCode()).as("health response: %s", response.getBody()).isEqualTo(HttpStatus.OK);
         assertThat(jsonMapper.readTree(response.getBody())).isEqualTo(jsonMapper.readTree("{\"status\":\"UP\"}"));
     }
 

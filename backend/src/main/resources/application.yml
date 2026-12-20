@@ -44,6 +44,9 @@ management:
       show-components: never
       probes:
         enabled: false
+  health:
+    mail:
+      enabled: false
   metrics:
     tags:
       application: yigo-heojang-backend
