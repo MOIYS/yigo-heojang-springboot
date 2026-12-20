@@ -80,6 +80,10 @@ docker compose up -d --force-recreate backend
 curl.exe http://localhost:8080/api/terms
 ```
 
+### 상태와 Prometheus 지표
+
+관리 포트 `8081`에서 `/actuator/health`는 종합 상태를, `/actuator/prometheus`는 지표를 반환합니다. Compose에서는 관리 포트를 호스트에 매핑하지 않으며, 같은 Compose 네트워크의 수집기는 `http://backend:8081/actuator/prometheus`로 접근할 수 있습니다. JAR를 직접 배포할 때는 관리 포트 접근을 내부 네트워크로 제한합니다.
+
 ## 데이터베이스 초기화
 
 ### Flyway
