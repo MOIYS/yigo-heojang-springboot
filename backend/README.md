@@ -17,7 +17,7 @@ MySQL과 Redis는 Docker Compose로 실행할 수 있으며, Maven은 저장소�
 | --- | --- |
 | `src/main/resources/db.properties` | DB, SMTP, CORS, 챗봇 연결 설정 |
 | `src/main/resources/redis.properties` | Redis 연결, 커넥션 풀, 캐시·분산 락 TTL 설정 |
-| `.env` | Docker Compose가 MySQL, Redis, Backend에 전달하는 값 |
+| `.env` | Docker Compose가 MySQL, Redis, Backend, Grafana에 전달하는 값 |
 | `src/main/resources/application.yml` | Jackson 호환 설정과 MVC 필터 설정 |
 
 저장소의 예제 파일을 복사한 뒤 로컬 환경에 맞게 값을 변경합니다. `.env`는 Docker Compose를 사용할 때만 필요합니다.
@@ -36,6 +36,7 @@ Docker Compose는 `.env`에서 다음 값을 읽습니다.
 | `MYSQL_ROOT_PASSWORD` | MySQL root 비밀번호 |
 | `REDIS_PASSWORD` | Redis 비밀번호 |
 | `JWT_ACCESS_TOKEN_SECRET` | Access Token 서명 키 |
+| `GRAFANA_ADMIN_PASSWORD` | 모니터링 실행 시 필수인 Grafana 초기 `admin` 계정 비밀번호 |
 
 JWT Access Token은 HS256으로 서명하고 검증합니다. Secret은 UTF-8 기준 최소 32바이트여야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
 
@@ -83,6 +84,19 @@ curl.exe http://localhost:8080/api/terms
 ### 상태와 Prometheus 지표
 
 관리 포트 `8081`에서 `/actuator/health`는 종합 상태를, `/actuator/prometheus`는 지표를 반환합니다. Compose에서는 관리 포트를 호스트에 매핑하지 않으며, 같은 Compose 네트워크의 수집기는 `http://backend:8081/actuator/prometheus`로 접근할 수 있습니다. JAR를 직접 배포할 때는 관리 포트 접근을 내부 네트워크로 제한합니다.
+
+모니터링을 함께 실행하려면 위 Docker Compose 실행 절차대로 JAR와 `../ai-server/.env`를 준비하고, `backend/.env`에 `GRAFANA_ADMIN_PASSWORD`를 설정합니다. `backend` 디렉터리에서 다음 명령을 실행합니다.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+- [Prometheus](http://127.0.0.1:9090)에서 `up{job="backend"}` 값이 `1`인지 확인합니다. 지표는 15초마다 수집되며 7일간 보관됩니다.
+- [Grafana](http://127.0.0.1:3000)에 `admin`과 설정한 비밀번호로 로그인합니다. `JVM (Micrometer)` 대시보드에서 `yigo-heojang-backend`의 JVM 지표, URI별 p95·p99 응답 시간, HikariCP 커넥션 풀을 확인할 수 있습니다.
+
+대시보드는 Michael Weirauch의 [JVM (Micrometer) 4701 리비전 10](https://grafana.com/grafana/dashboards/4701-jvm-micrometer/)을 바탕으로 구성했습니다.
+
+모니터링 메모리 사용량은 Grafana 대시보드를 연 상태에서 `GET /api/terms`를 200회 호출하는 동안 `docker stats --no-stream yigo-prometheus yigo-grafana`로 측정합니다.
 
 ## 데이터베이스 초기화
 
