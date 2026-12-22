@@ -62,23 +62,23 @@ const routes = [
 
 
   // Auth
-  { path: '/auth/terms', component: TermsView },
-  { path: '/auth/signup', component: SignupView },
-  { path: '/auth/login', component: LoginView },
-  { path: '/auth/password-change', component: PasswordChangeView },
+  { path: '/auth/terms', component: TermsView, meta: { public: true } },
+  { path: '/auth/signup', component: SignupView, meta: { public: true } },
+  { path: '/auth/login', component: LoginView, meta: { public: true } },
+  { path: '/auth/password-change', component: PasswordChangeView, meta: { public: true } },
 
   // Onboarding
-  {path: '/onboarding', component: OnboardingView},
+  { path: '/onboarding', component: OnboardingView, meta: { public: true } },
 
   // Main
   // { path: '/main/guest', component: GuestMainView },
   // { path: '/home/empty', component: HomeEmptyView },
-  { path: '/home', component: HomeView },
+  { path: '/home', component: HomeView, meta: { public: true } },
   { path: '/ai/chat', component: AIChatRoomView },
-  { path: '/notifications', component: NotificationView },
+  { path: '/notifications', component: NotificationView, meta: { public: true } },
 
   // Card
-  { path: '/cards', component: CardListView },
+  { path: '/cards', component: CardListView, meta: { public: true } },
   { path: '/cards/:id', component: CardDetailView },
   { path: '/cards/register', component: CardRegisterView },
   // :id 는 userCardId (카드 상세의 '혜택 보기'가 여기로 보낸다)
@@ -86,8 +86,8 @@ const routes = [
 
   // Payment
   // 결제 직전 AI 카드 추천 기능 포함이라 /card로 정의함
-  { path: '/payment',  name: 'Payment', component: PaymentView },
-  { path: '/payment/recommend', component: PaymentRecommendView }, //주소 명칭 변경
+  { path: '/payment',  name: 'Payment', component: PaymentView, meta: { public: true } },
+  { path: '/payment/recommend', component: PaymentRecommendView, meta: { public: true } }, //주소 명칭 변경
   { path: '/payments/qr', name: 'PaymentQr', component: PaymentQrView },
   // { path: '/cards/recommend/result', component: CardRecommendResultView }, //모달로 뺐음
 
@@ -96,7 +96,7 @@ const routes = [
   { path: '/transactions/:id', component: TransactionDetailView },
 
   // Point
-  { path: '/points', component: PointListView },
+  { path: '/points', component: PointListView, meta: { public: true } },
   { path: '/points/financial/:id', component: FinancialPointDetailView },
 
   // Membership
@@ -104,7 +104,7 @@ const routes = [
   { path: '/memberships/:id', component: MembershipDetailView },
   
   // Settings
-  { path: '/settings', component: SettingsView },
+  { path: '/settings', component: SettingsView, meta: { public: true } },
   { path: '/settings/profile', component: ProfileView },
   { path: '/settings/account', component: AccountInfoView },
   // { path: '/settings/security', component: SecuritySettingView },
@@ -127,6 +127,13 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+})
+
+router.beforeEach((to) => {
+  const isPublic = to.matched.at(-1)?.meta.public === true
+  if (!isPublic && !localStorage.getItem('token')) {
+    return { path: '/auth/login', replace: true }
+  }
 })
 
 export default router

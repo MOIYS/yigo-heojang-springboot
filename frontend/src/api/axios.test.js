@@ -100,6 +100,28 @@ describe('Access Token 재발급', () => {
     vi.unstubAllGlobals()
   })
 
+  it('저장된 토큰이 없으면 재발급 없이 원래 401을 반환한다', async () => {
+    localStorage.removeItem('token')
+    const originalError = new AxiosError('요청 실패', AxiosError.ERR_BAD_REQUEST)
+    const refresh = vi.fn(respondWithToken)
+    const adapter = mockRequests(refresh, async (config) => {
+      originalError.config = config
+      originalError.response = { status: 401 }
+      throw originalError
+    })
+
+    await expect(api.get('/protected')).rejects.toBe(originalError)
+
+    expect(adapter).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+    expect(originalError.config._retry).toBeUndefined()
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(authStore.setAccessToken).not.toHaveBeenCalled()
+    expect(authStore.logout).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
   it('동시에 401을 받은 요청들은 한 번 재발급한 토큰으로 모두 성공한다', async () => {
     const gate = Promise.withResolvers()
     const refresh = vi.fn(async (config) => {
@@ -231,6 +253,7 @@ describe('Access Token 재발급', () => {
     }
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(authStore.logout).toHaveBeenCalledTimes(1)
+    expect(alert).toHaveBeenCalledExactlyOnceWith('로그인이 만료되었습니다. 다시 로그인해주세요.')
     expect(navigate).toHaveBeenCalledExactlyOnceWith('/auth/login')
   })
 
