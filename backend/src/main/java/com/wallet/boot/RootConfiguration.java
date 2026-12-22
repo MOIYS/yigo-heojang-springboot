@@ -66,6 +66,7 @@ public class RootConfiguration implements SchedulingConfigurer {
         }
         var configurer = new PropertySourcesPlaceholderConfigurer();
         configurer.setLocations(resources.toArray(Resource[]::new));
+        configurer.setIgnoreResourceNotFound(true);
         return configurer;
     }
 

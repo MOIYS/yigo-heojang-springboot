@@ -57,3 +57,4 @@ management:
 auth:
   refresh-token:
     rotation-grace-seconds: 10
+    cookie-secure: false

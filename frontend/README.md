@@ -28,11 +28,8 @@ npm ci
 
 ## Backend 연결과 인증
 
-Axios Base URL은 현재 `src/api/axios.js`에 `http://localhost:8080`으로 고정되어 있습니다.
-Vite proxy는 사용하지 않습니다. Backend를 다른 주소에서 실행하려면 현재는 Axios 설정을 직접 변경해야 합니다.
-
-`.env.example`에는 `VITE_API_BASE_URL`이 정의되어 있지만 코드에서 읽지 않으므로 값을 변경해도 API 주소는 바뀌지 않습니다.
-환경변수 기반 주소 설정은 별도의 코드 변경이 필요한 후속 과제입니다.
+Axios는 개발 서버를 시작하거나 빌드할 때 `VITE_API_BASE_URL`을 읽습니다. Backend 주소를 지정하려면 환경변수나 `.env.example`을 참고해 작성한 `.env`에 값을 설정합니다.
+미설정 시 `http://localhost:8080`을 사용합니다. 같은 출처에서 API를 제공하는 배포에서는 `VITE_API_BASE_URL=`처럼 빈 값을 지정한 뒤 빌드하면 `/api/...` 상대 경로를 사용합니다.
 
 로컬 개발 시 Backend CORS의 허용 Origin은 Frontend 개발 서버 주소인 `http://localhost:5173`과 일치해야 합니다.
 

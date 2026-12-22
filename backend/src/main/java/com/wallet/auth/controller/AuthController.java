@@ -4,8 +4,7 @@ import java.time.Duration;
 
 import jakarta.validation.Valid;
 
-import lombok.RequiredArgsConstructor;
-
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -37,7 +36,6 @@ import com.wallet.auth.service.SignupEmailVerificationService;
 import com.wallet.common.ApiResponse;
 import com.wallet.common.exception.BusinessException;
 
-@RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -46,6 +44,19 @@ public class AuthController {
     private final AuthService authService;
     private final SignupEmailVerificationService signupEmailVerificationService;
     private final PasswordResetService passwordResetService;
+    private final boolean cookieSecure;
+
+    public AuthController(
+        AuthService authService,
+        SignupEmailVerificationService signupEmailVerificationService,
+        PasswordResetService passwordResetService,
+        @Value("${auth.refresh-token.cookie-secure}") boolean cookieSecure
+    ) {
+        this.authService = authService;
+        this.signupEmailVerificationService = signupEmailVerificationService;
+        this.passwordResetService = passwordResetService;
+        this.cookieSecure = cookieSecure;
+    }
 
     @PostMapping("/signup")
     public ResponseEntity<ApiResponse<SignupResponse>> signup(
@@ -168,7 +179,7 @@ public class AuthController {
     private ResponseCookie createRefreshTokenCookie(String refreshToken, long maxAgeSeconds) {
         return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, refreshToken)
             .httpOnly(true)
-            .secure(false)
+            .secure(cookieSecure)
             .path("/")
             .maxAge(Duration.ofSeconds(maxAgeSeconds))
             .sameSite("Lax")
@@ -178,7 +189,7 @@ public class AuthController {
     private ResponseCookie deleteRefreshTokenCookie() {
         return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "")
             .httpOnly(true)
-            .secure(false)
+            .secure(cookieSecure)
             .path("/")
             .maxAge(0)
             .sameSite("Lax")

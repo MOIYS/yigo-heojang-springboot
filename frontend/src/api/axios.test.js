@@ -7,6 +7,24 @@ import api from './axios'
 const tokenUrl = '/api/auth/token'
 const originalAdapter = api.defaults.adapter
 
+describe('API 기본 주소', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it.each([
+    ['미설정', undefined, 'http://localhost:8080/api/terms'],
+    ['빈 값', '', '/api/terms'],
+  ])('%s이면 기대한 주소를 사용한다', async (_, baseURL, expected) => {
+    vi.stubEnv('VITE_API_BASE_URL', baseURL)
+    vi.resetModules()
+
+    const { default: client } = await import('./axios')
+    expect(client.getUri({ url: '/api/terms' })).toBe(expected)
+  })
+})
+
 const respond = async (config, status, data) => {
   const response = { config, status, data }
 
