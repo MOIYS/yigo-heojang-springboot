@@ -64,7 +64,7 @@ export const verifySignupEmailVerification = (
 
 // 로그아웃 요청
 export const logout = () => {
-  return api.post('/api/auth/logout')
+  return api.post('/api/auth/logout', undefined, { timeout: 5000 })
 }
 
 export const requestPasswordResetCode = (email) => (

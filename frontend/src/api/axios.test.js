@@ -1,7 +1,9 @@
 import { AxiosError } from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/authStore'
+import { useLogout } from '@/views/settings/useLogout'
 import api from './axios'
 
 const tokenUrl = '/api/auth/token'
@@ -256,4 +258,119 @@ describe('Access Token 재발급', () => {
       expect(authStore.logout).not.toHaveBeenCalled()
     },
   )
+
+  describe('설정 로그아웃과 재발급 경합', () => {
+    let router
+
+    beforeEach(() => {
+      router = { push: vi.fn() }
+    })
+
+    afterEach(() => {
+      useToast().closeToast()
+    })
+
+    it('진행 중인 재발급 응답을 받은 뒤 서버에 로그아웃을 요청한다', async () => {
+      const refreshGate = Promise.withResolvers()
+      const logoutUrl = '/api/auth/logout'
+      const adapter = vi.fn(async (config) => {
+        if (config.url === tokenUrl) {
+          await refreshGate.promise
+          return respondWithToken(config)
+        }
+        if (config.url === logoutUrl) {
+          return respond(config, 200, { success: true })
+        }
+        return failWith(config, 401, 'UNAUTHORIZED')
+      })
+      api.defaults.adapter = adapter
+      const protectedRequest = expect(api.get('/protected')).rejects.toMatchObject({
+        response: { status: 401 },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+
+      const pending = useLogout(authStore, router).logout()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(adapter.mock.calls.map(([config]) => config.url)).toEqual(['/protected', tokenUrl])
+
+      refreshGate.resolve()
+      await pending
+      await protectedRequest
+      expect(adapter.mock.calls.map(([config]) => config.url)).toEqual([
+        '/protected', tokenUrl, logoutUrl,
+      ])
+      expect(authStore.setAccessToken).not.toHaveBeenCalled()
+      expect(localStorage.getItem('token')).toBeNull()
+      expect(router.push).toHaveBeenCalledExactlyOnceWith('/')
+      expect(useToast().toast.value).toBeNull()
+    })
+
+    it('로그아웃 중과 직후에 도착한 이전 요청의 401은 재발급을 시작하지 않는다', async () => {
+      const logoutGate = Promise.withResolvers()
+      const duringGate = Promise.withResolvers()
+      const afterGate = Promise.withResolvers()
+      const refresh = vi.fn(respondWithToken)
+      mockRequests(refresh, async (config) => {
+        if (config.url === '/api/auth/logout') {
+          await logoutGate.promise
+          return respond(config, 200, { success: true })
+        }
+        await (config.url === '/during' ? duringGate.promise : afterGate.promise)
+        return failWith(config, 401, 'UNAUTHORIZED')
+      })
+      const during = expect(api.get('/during')).rejects.toMatchObject({ response: { status: 401 } })
+      const after = expect(api.get('/after')).rejects.toMatchObject({ response: { status: 401 } })
+      await vi.advanceTimersByTimeAsync(0)
+
+      const pending = useLogout(authStore, router).logout()
+      duringGate.resolve()
+      await during
+      logoutGate.resolve()
+      await pending
+      afterGate.resolve()
+      await after
+
+      expect(refresh).not.toHaveBeenCalled()
+      expect(authStore.setAccessToken).not.toHaveBeenCalled()
+      expect(localStorage.getItem('token')).toBeNull()
+      expect(navigate).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['갱신 거부', (config) => failWith(config, 401, 'REFRESH_TOKEN_FAILED'), false],
+      ['응답 시간 초과', (config) => {
+        throw new AxiosError('재발급 응답 시간 초과', AxiosError.ECONNABORTED, config)
+      }, true],
+      ['회전 충돌', (config) => failWith(config, 409, 'TOKEN_ALREADY_ROTATED'), true],
+    ])('재발급 %s 뒤에도 설정 로그아웃을 완료한다', async (_, fail, warns) => {
+      const refreshGate = Promise.withResolvers()
+      const refresh = vi.fn(async (config) => {
+        await refreshGate.promise
+        return fail(config)
+      })
+      const adapter = mockRequests(refresh, (config) =>
+        config.url === '/api/auth/logout'
+          ? respond(config, 200, { success: true })
+          : failWith(config, 401, 'UNAUTHORIZED'),
+      )
+      const protectedRequest = expect(api.get('/protected')).rejects.toBeInstanceOf(AxiosError)
+      await vi.advanceTimersByTimeAsync(0)
+
+      const pending = useLogout(authStore, router).logout()
+      refreshGate.resolve()
+      await pending
+      await protectedRequest
+      await vi.runAllTimersAsync()
+
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(adapter.mock.calls.at(-1)[0].url).toBe('/api/auth/logout')
+      expect(authStore.setAccessToken).not.toHaveBeenCalled()
+      expect(localStorage.getItem('token')).toBeNull()
+      expect(authStore.logout).toHaveBeenCalledTimes(1)
+      expect(router.push).toHaveBeenCalledExactlyOnceWith('/')
+      expect(alert).not.toHaveBeenCalled()
+      expect(navigate).not.toHaveBeenCalled()
+      expect(useToast().toast.value?.type).toBe(warns ? 'warning' : undefined)
+    })
+  })
 })

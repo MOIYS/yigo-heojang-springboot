@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 
@@ -262,14 +262,25 @@ const loadHome = async () => {
   */
 };
 
-onMounted(async () => {
-  await cardStore.loadCards();
-  await cardStore.loadPoints();
-  await cardStore.loadMemberships();
-  await loadHome();
-  await loadSpendingSummary();
-  await loadBenefitReport();
+let isHomeActive = true;
 
+onBeforeUnmount(() => {
+  isHomeActive = false;
+});
+
+onMounted(async () => {
+  for (const load of [
+    cardStore.loadCards,
+    cardStore.loadPoints,
+    cardStore.loadMemberships,
+    loadHome,
+    loadSpendingSummary,
+    loadBenefitReport,
+  ]) {
+    // 대기 중에 홈을 떠났으면 후속 조회를 시작하지 않는다.
+    if (!isHomeActive || !authStore.isLogin()) return;
+    await load();
+  }
 });
 </script>
 

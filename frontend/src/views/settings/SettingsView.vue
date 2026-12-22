@@ -6,6 +6,7 @@ import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/composables/useToast';
 import { updateMyInfo } from '@/api/memberApi';
+import { useLogout } from './useLogout';
 
 import PageHeader from '@/components/common/PageHeader.vue';
 import Icon from '@/components/common/Icon.vue';
@@ -22,6 +23,7 @@ const authStore = useAuthStore();
 const { user } = storeToRefs(authStore);
 
 const { showToast } = useToast();
+const { logout, isLoggingOut } = useLogout(authStore, router);
 
 
 // 프로필 수정 바텀시트
@@ -203,16 +205,6 @@ const updateProfile = async (updatedUser) => {
 };
 
 
-
-// 로그아웃
-const logout = () => {
-
-  authStore.logout();
-
-
-  router.push('/');
-
-};
 
 </script>
 
@@ -443,6 +435,7 @@ const logout = () => {
         <button
           class="logout-button"
           type="button"
+          :disabled="isLoggingOut"
           @click="logout"
         >
 
