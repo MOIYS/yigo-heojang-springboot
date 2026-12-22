@@ -19,6 +19,7 @@ MySQL과 Redis는 Docker Compose로 실행할 수 있으며, Maven은 저장소�
 | `src/main/resources/redis.properties` | Redis 연결, 커넥션 풀, 캐시·분산 락 TTL 설정 |
 | `.env` | Docker Compose가 MySQL, Redis, Backend, Grafana에 전달하는 값 |
 | `src/main/resources/application.yml` | Jackson 호환 설정과 MVC 필터 설정 |
+| [`application-prod.properties.example`](application-prod.properties.example) | 운영 기동에 사용하는 설정 키와 대응 환경변수 목록 |
 
 저장소의 예제 파일을 복사한 뒤 로컬 환경에 맞게 값을 변경합니다. `.env`는 Docker Compose를 사용할 때만 필요합니다.
 
@@ -41,6 +42,12 @@ Docker Compose는 `.env`에서 다음 값을 읽습니다.
 JWT Access Token은 HS256으로 서명하고 검증합니다. Secret은 UTF-8 기준 최소 32바이트여야 합니다. `.env`, `db.properties`, `redis.properties`에는 실제 값을 저장하되 커밋하지 않습니다. Spring Boot는 `.env`를 직접 읽지 않습니다. SMTP 속성은 기동에 필요하며, 실제 SMTP 계정은 이메일 기능을 사용할 때 필요합니다.
 
 로컬 JAR에서는 DB·Redis 호스트로 `localhost`를 사용하고, Docker Compose에서는 각각 `mysql`, `redis`를 사용합니다.
+
+### 환경변수로 기동
+
+`db.properties`와 `redis.properties` 없이 기동하려면 예시 파일에 표시된 필수 환경변수를 실행 프로세스에 주입한 뒤 `java -jar target/yigo-heojang-backend.jar`를 실행합니다. 비밀값에는 운영 환경의 시크릿을 주입합니다. 접속 파일이 있으면 기존처럼 읽고, 환경변수가 파일 설정에 우선합니다. 필수 값이 빠지면 기동에 실패합니다.
+
+HTTPS 환경에서는 `AUTH_REFRESH_TOKEN_COOKIE_SECURE=true`로 Refresh Token 쿠키의 Secure 속성을 켭니다. 기본값은 `false`입니다. 운영 Origin과 프록시 헤더 설정은 예시 파일을 참고합니다.
 
 
 ## 실행 방법

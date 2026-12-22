@@ -283,7 +283,8 @@ class AuthenticationIntegrationTest {
             .contains("Max-Age=0")
             .contains("HttpOnly")
             .contains("Path=/")
-            .contains("SameSite=Lax");
+            .contains("SameSite=Lax")
+            .doesNotContain("Secure");
     }
 
     @Test

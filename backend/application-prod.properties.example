@@ -1,0 +1,90 @@
+# 애플리케이션이 읽지 않는 키 목록이며, 운영에서는 환경변수로 주입한다.
+
+# 필수 설정
+# 환경변수 DB_DRIVER | 비밀값 아니오
+db.driver=com.mysql.cj.jdbc.Driver
+
+# 환경변수 DB_URL | 비밀값 아니오
+db.url=jdbc:mysql://mysql.example.invalid:3306/wallet
+
+# 환경변수 DB_USERNAME | 비밀값 예
+db.username=<DB_USERNAME>
+
+# 환경변수 DB_PASSWORD | 비밀값 예
+db.password=<DB_PASSWORD>
+
+# 환경변수 MAIL_HOST | 비밀값 아니오
+mail.host=smtp.example.invalid
+
+# 환경변수 MAIL_PORT | 비밀값 아니오
+mail.port=587
+
+# 환경변수 MAIL_USERNAME | 비밀값 예
+mail.username=<MAIL_USERNAME>
+
+# 환경변수 MAIL_PASSWORD | 비밀값 예
+mail.password=<MAIL_PASSWORD>
+
+# 환경변수 MAIL_FROM | 비밀값 아니오
+mail.from=no-reply@example.invalid
+
+# 환경변수 MAIL_SMTP_AUTH | 비밀값 아니오
+mail.smtp.auth=true
+
+# 환경변수 MAIL_SMTP_STARTTLS_ENABLE | 비밀값 아니오
+mail.smtp.starttls.enable=true
+
+# 환경변수 MAIL_SMTP_CONNECTIONTIMEOUT | 비밀값 아니오
+mail.smtp.connectiontimeout=5000
+
+# 환경변수 MAIL_SMTP_TIMEOUT | 비밀값 아니오
+mail.smtp.timeout=5000
+
+# 환경변수 MAIL_SMTP_WRITETIMEOUT | 비밀값 아니오
+mail.smtp.writetimeout=5000
+
+# 환경변수 MAIL_DEBUG | 비밀값 아니오
+mail.debug=false
+
+# 환경변수 REDIS_HOST | 비밀값 아니오
+redis.host=redis.example.invalid
+
+# 환경변수 REDIS_PORT | 비밀값 아니오
+redis.port=6379
+
+# 환경변수 REDIS_TIMEOUT_MILLIS | 비밀값 아니오
+redis.timeout-millis=2000
+
+# 환경변수 REDIS_PASSWORD | 비밀값 예
+redis.password=<REDIS_PASSWORD>
+
+# 환경변수 REDIS_POOL_MAX_TOTAL | 비밀값 아니오
+redis.pool.max-total=16
+
+# 환경변수 REDIS_POOL_MAX_IDLE | 비밀값 아니오
+redis.pool.max-idle=8
+
+# 환경변수 REDIS_POOL_MIN_IDLE | 비밀값 아니오
+redis.pool.min-idle=2
+
+# 환경변수 REDIS_UNREAD_COUNT_TTL_SECONDS | 비밀값 아니오
+redis.unread-count.ttl-seconds=3600
+
+# 환경변수 REDIS_LOCK_TTL_SECONDS | 비밀값 아니오
+redis.lock.ttl-seconds=600
+
+# 환경변수 CHATBOT_BASE_URL | 비밀값 아니오
+chatbot.base-url=https://chatbot.example.invalid
+
+# 환경변수 JWT_ACCESS_TOKEN_SECRET | 비밀값 예
+JWT_ACCESS_TOKEN_SECRET=<JWT_ACCESS_TOKEN_SECRET>
+
+# 운영 전용 설정
+# 환경변수 AUTH_REFRESH_TOKEN_COOKIE_SECURE | 비밀값 아니오
+auth.refresh-token.cookie-secure=true
+
+# 환경변수 SERVER_FORWARDHEADERSSTRATEGY | 비밀값 아니오
+server.forward-headers-strategy=native
+
+# 환경변수 APP_CORS_ALLOWED_ORIGIN | 비밀값 아니오
+app.cors.allowed-origin=https://<도메인>
