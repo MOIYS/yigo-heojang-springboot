@@ -10,10 +10,14 @@ const api = axios.create({
   },
 })
 
+let logoutInProgress = false
+let logoutGeneration = 0
+
 // 모든 API 요청에 Access Token 자동 첨부
 api.interceptors.request.use(
     (config) => {
       const token = localStorage.getItem('token')
+      config.logoutGeneration = logoutGeneration
 
       if (token) {
         config.headers.Authorization = `Bearer ${token}`
@@ -29,6 +33,30 @@ api.interceptors.request.use(
 const refreshRetryDelays = [100, 200]
 let refreshPromise = null
 
+export const duringLogout = async (logout) => {
+  logoutInProgress = true
+
+  try {
+    let refreshUncertain = false
+    try {
+      // 회전된 쿠키가 브라우저에 반영된 뒤 로그아웃 요청을 보낸다.
+      await refreshPromise
+    } catch (error) {
+      refreshUncertain = error.response?.status !== 401 ||
+          error.response.data?.code !== 'REFRESH_TOKEN_FAILED'
+    }
+
+    await logout(refreshUncertain)
+  } finally {
+    // 로그아웃 전에 보낸 요청의 401이 나중에 도착해도 재발급을 막는다.
+    logoutGeneration += 1
+    logoutInProgress = false
+  }
+}
+
+const isRefreshBlocked = (config) =>
+  logoutInProgress || config.logoutGeneration !== logoutGeneration
+
 const refreshAccessToken = async () => {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -39,18 +67,23 @@ const refreshAccessToken = async () => {
         throw new Error('Access Token 재발급 응답이 비어 있습니다.')
       }
 
-      useAuthStore().setAccessToken(newAccessToken)
+      if (!logoutInProgress) {
+        useAuthStore().setAccessToken(newAccessToken)
+      }
       return
     } catch (error) {
       const isRotationConflict = error.response?.status === 409 &&
           error.response.data?.code === 'TOKEN_ALREADY_ROTATED'
       const retryDelay = refreshRetryDelays[attempt]
 
-      if (!isRotationConflict || retryDelay === undefined) {
+      if (logoutInProgress || !isRotationConflict || retryDelay === undefined) {
         throw error
       }
 
       await new Promise((resolve) => setTimeout(resolve, retryDelay))
+      if (logoutInProgress) {
+        throw error
+      }
     }
   }
 }
@@ -76,7 +109,8 @@ api.interceptors.response.use(
           requestUrl.includes('/api/auth/signup') ||
           requestUrl.includes('/api/terms')
 
-      if (status !== 401 || originalRequest._retry || isAuthRequest) {
+      if (status !== 401 || originalRequest._retry || isAuthRequest ||
+          isRefreshBlocked(originalRequest)) {
         return Promise.reject(error)
       }
 
@@ -92,9 +126,11 @@ api.interceptors.response.use(
 
         refreshPromise = refreshAccessToken()
             .catch((refreshError) => {
-              useAuthStore().logout()
-              alert('로그인이 만료되었습니다. 다시 로그인해주세요.')
-              window.location.href = '/auth/login'
+              if (!logoutInProgress) {
+                useAuthStore().logout()
+                alert('로그인이 만료되었습니다. 다시 로그인해주세요.')
+                window.location.href = '/auth/login'
+              }
               throw refreshError
             })
             .finally(() => {
@@ -103,6 +139,9 @@ api.interceptors.response.use(
       }
 
       await refreshPromise
+      if (isRefreshBlocked(originalRequest)) {
+        return Promise.reject(error)
+      }
       return api(originalRequest)
     }
 )
