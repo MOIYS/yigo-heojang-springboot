@@ -88,7 +88,7 @@ const refreshAccessToken = async () => {
   }
 }
 
-// 401 발생 시 Access Token 재발급 후 원래 요청 재시도
+// 저장된 Access Token이 있을 때만 401 응답 시 재발급 후 원래 요청 재시도
 api.interceptors.response.use(
     (response) => response,
 
@@ -114,13 +114,16 @@ api.interceptors.response.use(
         return Promise.reject(error)
       }
 
+      const storedToken = localStorage.getItem('token')
+      if (!storedToken) {
+        return Promise.reject(error)
+      }
+
       originalRequest._retry = true
 
       if (!refreshPromise) {
-        const storedToken = localStorage.getItem('token')
-
         // 재발급이 끝난 뒤 도착한 401은 현재 토큰으로 다시 보낸다.
-        if (storedToken && originalRequest.headers.Authorization !== `Bearer ${storedToken}`) {
+        if (originalRequest.headers.Authorization !== `Bearer ${storedToken}`) {
           return api(originalRequest)
         }
 

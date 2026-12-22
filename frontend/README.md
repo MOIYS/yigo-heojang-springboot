@@ -35,7 +35,7 @@ Axios는 개발 서버를 시작하거나 빌드할 때 `VITE_API_BASE_URL`을 �
 
 API 요청 시 Access Token이 `localStorage`에 있을 때만 `Authorization: Bearer <token>` 헤더를 추가합니다.
 <br>로그인·회원가입·약관 API는 Token 없이 호출할 수 있습니다. 
-<br>보호 API에서 401 응답을 받으면 Access Token 재발급 후 원래 요청을 다시 시도합니다.
+<br>보호 API에서 401 응답을 받으면 저장된 Access Token이 있을 때만 재발급 후 원래 요청을 다시 시도합니다.
 <br>Refresh Token Cookie를 전달할 수 있도록 Axios에 `withCredentials: true`가 설정되어 있습니다.
 
 ## 프로젝트 구조
