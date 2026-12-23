@@ -1,0 +1,8 @@
+**/db.properties
+**/redis.properties
+**/jwt.properties
+**/application.properties
+**/application-*.properties
+**/.env*
+target/
+.idea/
