@@ -128,20 +128,21 @@ docker exec -i yigo-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --u
 전체 시연 데이터는 다음 순서로 적재합니다.
 
 ```text
-Flyway V1 → data.sql → 91_seed_card_benefit.sql → 92_seed_user_data.sql
-          → 93_seed_mock_card.sql → 94_seed_membership_usage_place.sql
+Flyway V1 → 90_seed_reference_data.sql → data.sql → 91_seed_card_benefit.sql
+          → 92_seed_user_data.sql → 93_seed_mock_card.sql → 94_seed_membership_usage_place.sql
 ```
 
 | 파일 | 역할 |
 | --- | --- |
-| `data.sql` | 회원·약관·카테고리·포인트 기본 데이터 |
+| `90_seed_reference_data.sql` | 약관·카테고리·포인트 제공사·사용처 기준 데이터 |
+| `data.sql` | 테스트 회원·인증·약관 동의·포인트·멤버십 이용 데이터 |
 | `91_seed_card_benefit.sql` | 카드·가맹점·실적 구간·혜택 마스터 |
 | `92_seed_user_data.sql` | 보유 카드·소비·결제·월별 계산 상태 |
 | `93_seed_mock_card.sql` | 카드 등록 시연과 Newman용 가상 카드 번호 |
 | `94_seed_membership_usage_place.sql` | 멤버십 사용처와 공식 사이트 |
 
 ```powershell
-$seedFiles = @('db/data.sql', 'db/91_seed_card_benefit.sql', 'db/92_seed_user_data.sql', 'db/93_seed_mock_card.sql', 'db/94_seed_membership_usage_place.sql')
+$seedFiles = @('db/90_seed_reference_data.sql', 'db/data.sql', 'db/91_seed_card_benefit.sql', 'db/92_seed_user_data.sql', 'db/93_seed_mock_card.sql', 'db/94_seed_membership_usage_place.sql')
 
 foreach ($seedFile in $seedFiles) {
   Get-Content -Raw $seedFile |
@@ -151,6 +152,8 @@ foreach ($seedFile in $seedFiles) {
 ```
 
 일반 CI는 `92_seed_user_data.sql`까지, Newman CI는 `93_seed_mock_card.sql`까지 적재합니다.
+
+포트폴리오 데모처럼 접근이 제한된 배포 환경에서 빈 DB를 준비할 때는 `Flyway V1 → 90_seed_reference_data.sql → 91 → 93 → 94` 순서로 적재합니다. `93`은 카드 등록 시연용 가상 번호를 제공합니다. 적재 직후 `member`와 `refresh_token`은 비어 있습니다.
 
 <details>
 <summary>기존 Docker DB를 삭제하고 V1부터 다시 적용하기</summary>

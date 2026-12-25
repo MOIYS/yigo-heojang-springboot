@@ -34,7 +34,7 @@ import java.util.StringJoiner;
  * </pre>
  * 마지막 옵션이 없으면 클래스를 골라 지정해도 &#64;Disabled 때문에 건너뛴다(Skipped 1).
  *
- * <b>선행 조건</b>: DB에 schema → data → 91 까지만 들어 있어야 한다. 이 도구는 보유카드·소비내역을
+ * <b>선행 조건</b>: DB에 Flyway V1 → 90_seed_reference_data.sql → data.sql → 91까지만 들어 있어야 한다. 이 도구는 보유카드·소비내역을
  * id를 직접 매겨 넣으므로, 이전 92가 적용된 DB에서 돌리면 중복 키로 실패한다.
  *
  * <b>왜 손으로 안 적고 리플레이하나.</b> 소비내역의 적용 혜택·할인액, 월 실적, 한도 소진은
@@ -230,7 +230,7 @@ class UserSeedReplayTest {
                 -- 적용 혜택·할인액·월 실적·한도 소진이 엔진 규칙과 어긋날 수 없다.
                 -- 값을 손으로 바꾸면 그 보장이 사라진다 — 시나리오를 고치고 다시 생성해라.
                 --
-                -- 실행 순서: Flyway V1 → data.sql → 91_seed_card_benefit.sql → 이 파일
+                -- 실행 순서: Flyway V1 → 90_seed_reference_data.sql → data.sql → 91_seed_card_benefit.sql → 이 파일
                 -- ============================================================
 
                 SET NAMES utf8mb4;

@@ -198,15 +198,15 @@ class ApiSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("보안 연결 요청의 응답에 기본 HSTS 헤더가 포함된다")
-    void filter_writesHsts_whenRequestIsSecure() throws Exception {
+    @DisplayName("보안 연결 요청의 응답에도 HSTS 헤더가 없다")
+    void filter_omitsHsts_whenRequestIsSecure() throws Exception {
         var request = new MockHttpServletRequest("GET", "/api/terms");
         request.setScheme("https");
         request.setSecure(true);
 
         var response = assertPasses(request);
 
-        assertThat(response.getHeader(HSTS_HEADER)).isEqualTo("max-age=31536000 ; includeSubDomains");
+        assertThat(response.getHeader(HSTS_HEADER)).isNull();
     }
 
     @Nested

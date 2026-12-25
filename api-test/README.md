@@ -10,7 +10,7 @@ Spring Boot 실행 JAR이 기존 API 계약을 유지하는지 Newman으로 검�
 - Node.js 24와 npm
 - Docker CLI
 - 실행 중인 Spring Boot Backend, MySQL 8과 Redis 7.2
-- 대상 DB에 적용된 Flyway V1과 `data.sql`, 91, 92, 93 Seed
+- 대상 DB에 적용된 Flyway V1과 `90_seed_reference_data.sql`, `data.sql`, 91, 92, 93 Seed
 - 유효한 `SIGNUP` 약관과 활성 `mock_card`
 
 DB와 Seed 준비 방법은 [Backend 실행 가이드](../backend/README.md)를 참고합니다.

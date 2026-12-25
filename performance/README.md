@@ -104,7 +104,7 @@ java -jar .\backend\target\yigo-heojang-backend.jar
     $previousMySqlPassword = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
     try {
         $env:MYSQL_PWD = $env:DB_PASSWORD
-        foreach ($seed in @('backend/db/data.sql', 'backend/db/91_seed_card_benefit.sql')) {
+        foreach ($seed in @('backend/db/90_seed_reference_data.sql', 'backend/db/data.sql', 'backend/db/91_seed_card_benefit.sql')) {
             Get-Content -Raw -Encoding utf8 -LiteralPath $seed |
                 docker exec -i -e MYSQL_PWD $container mysql "-u$env:DB_USER" --default-character-set=utf8mb4 wallet_perf
             if ($LASTEXITCODE -ne 0) { throw "Seed 적재 실패 ($seed)" }
