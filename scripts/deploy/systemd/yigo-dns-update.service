@@ -1,0 +1,12 @@
+[Unit]
+Description=Update the proxied Cloudflare A record for Yigo Heojang
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/yigo/dns.env
+ExecStart=/usr/bin/bash /opt/yigo/scripts/deploy/update-dns.sh ${APP_DOMAIN} ${CLOUDFLARE_ZONE_ID} /etc/yigo/cloudflare.ini
+
+[Install]
+WantedBy=multi-user.target

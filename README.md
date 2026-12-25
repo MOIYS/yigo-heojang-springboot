@@ -218,6 +218,8 @@ sequenceDiagram
 
 API 계약 테스트와 성능 테스트의 실행 방법은 각 테스트 문서를 참고합니다.
 
+EC2 배포, 인증서·DNS 자동화, 운영 확인은 [운영 런북](docs/production-runbook.md)을 참고합니다.
+
 ## 테스트·검증
 
 | 종류             | 도구                        | 문서                                   |
