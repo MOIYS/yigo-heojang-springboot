@@ -23,8 +23,8 @@ services:
       test:
         - CMD-SHELL
         - >-
-          MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysql --protocol=TCP --host=127.0.0.1
-          --user=root --database=wallet --execute='SELECT 1'
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP --host=127.0.0.1
+          --user="$${MYSQL_USER}" --database=wallet --execute='SELECT 1'
       interval: 5s
       timeout: 5s
       retries: 12
