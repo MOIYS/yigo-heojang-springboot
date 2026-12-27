@@ -50,7 +50,7 @@ jobs:
     # 통합 테스트가 실 MySQL을 요구한다(H2 배제). 로컬 docker-compose의 yigo-mysql과 같은 이미지.
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4.13.1
         env:
           MYSQL_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           MYSQL_DATABASE: ${{ env.CI_DB_NAME }}
@@ -180,7 +180,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4.13.1
         env:
           MYSQL_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           MYSQL_DATABASE: ${{ env.CI_DB_NAME }}
@@ -298,7 +298,7 @@ jobs:
           docker run --detach --name yigo-mysql --publish "$CI_DB_PORT:3306" \
             --env "MYSQL_ROOT_PASSWORD=$CI_DB_PASSWORD" \
             --env "MYSQL_DATABASE=$CI_DB_NAME" \
-            mysql:8.0
+            mysql:8.4.13.1
 
           for attempt in {1..20}; do
             if docker exec yigo-mysql mysqladmin ping \

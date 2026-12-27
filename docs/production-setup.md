@@ -420,5 +420,3 @@ curl.exe -fsS -o NUL -w '%{http_code}\n' https://doori.moiys.cloud/api/terms
 | 서버 | 기동 직후·주요 API 호출 후 메모리 기록 | OOM 없음, 재시작 0회, 지속적인 스왑 입출력 없음 | |
 | AWS·Cloudflare·서버·로컬 | 수동 컨테이너 정지·기동 없이 Stop → Start 후 공인 IP·DNS 로그·HTTPS 비교 | 현재 IP 반영, 프록시 유지, HTTPS 자동 복구 | |
 | 서버·PR | 6단계 `stat` 및 PR `secret-scan` 확인 | 설정 파일 3개 `600`, gitleaks에서 비밀값 미검출 | |
-| 이슈 | 백엔드 HSTS 통합 테스트 [ApiSecurityIntegrationTest.java](../backend/src/test/java/com/wallet/boot/ApiSecurityIntegrationTest.java)와 [BootWebRuntimeContractIntegrationTest.java](../backend/src/test/java/com/yigoheojang/testprobe/BootWebRuntimeContractIntegrationTest.java) 확인 | 백엔드 단독 응답에 HSTS 없음 | |
-| 이슈 | Codex 작업 `프롬프트 1. 기준 데이터 분리와 백엔드 HSTS 중단`의 완료 보고 §4에 첨부된 `issue-122-seed-counts.md` 참조 | 임시 MySQL 8.0에서 시드를 `94`까지 적재한 분리 전후 47개 테이블의 행 수 차이 0 | |

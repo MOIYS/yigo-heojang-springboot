@@ -5,7 +5,7 @@
 ## 요구 환경
 
 - JDK 21
-- MySQL 8.0
+- MySQL 8.4
 - Redis 7.2 
 - Docker 및 Docker Compose (컨테이너 실행 시)
 
@@ -66,6 +66,8 @@ java -jar .\target\yigo-heojang-backend.jar
 
 `db.properties`와 `redis.properties`의 호스트와 비밀번호를 Docker 환경에 맞춘 뒤 JAR를 빌드합니다.
 Backend만 확인할 때는 MySQL, Redis, Backend 서비스만 실행합니다.
+
+**경고** 기존 MySQL 8.0 볼륨을 8.4로 기동하면 같은 볼륨을 8.0에서 다시 사용할 수 없습니다. 아래 명령을 실행하기 전에 8.0 데이터를 백업합니다. [MySQL 다운그레이드 경로](https://dev.mysql.com/doc/refman/8.4/en/downgrading.html)
 
 ```powershell
 .\mvnw.cmd clean package
@@ -173,7 +175,7 @@ docker exec yigo-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DAT
 
 ### 단위·통합 테스트와 JaCoCo
 
-통합 테스트에는 MySQL 8과 Redis 7.2가 필요합니다. 호스트에서 Maven을 실행할 때는 `db.properties`와 `redis.properties`에 호스트에서 접속할 수 있는 주소를 사용합니다. 기본 JDBC URL은 `db.properties`의 호스트·포트·옵션을 유지하고 DB 이름만 `wallet_test`로 바꿉니다. 기존 DB 계정에 `wallet_test` 접근 권한이 필요합니다. 명시적으로 지정한 `DB_URL` 또는 `-Ddb.url`이 기본 URL보다 우선합니다.
+통합 테스트에는 MySQL 8.4와 Redis 7.2가 필요합니다. 호스트에서 Maven을 실행할 때는 `db.properties`와 `redis.properties`에 호스트에서 접속할 수 있는 주소를 사용합니다. 기본 JDBC URL은 `db.properties`의 호스트·포트·옵션을 유지하고 DB 이름만 `wallet_test`로 바꿉니다. 기존 DB 계정에 `wallet_test` 접근 권한이 필요합니다. 명시적으로 지정한 `DB_URL` 또는 `-Ddb.url`이 기본 URL보다 우선합니다.
 
 `backend-test` CI도 빈 `wallet_test`에서 시작합니다. 테스트 컨텍스트가 기동될 때 Flyway가 V1을 적용하고, 테스트는 기존 픽스처를 사용합니다. 테스트 데이터는 트랜잭션 롤백 또는 테스트 종료 후 정리합니다.
 JWT는 `src/test/resources/jwt.properties`의 테스트 전용 값을 사용합니다.
