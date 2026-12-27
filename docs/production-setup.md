@@ -269,7 +269,7 @@ sudo journalctl -u yigo-dns-update.service -n 15 --no-pager
 systemctl show -p ActiveState -p SubState -p Result yigo-dns-update.service
 ```
 
-로그에 `Updated proxied A record` 또는 `DNS already points to`가 표시되고, 실행 후 상태는 `inactive (dead)`, `Result=success`입니다. 실패하거나 응답이 유실되면 [운영 런북의 DNS 재실행 절차](production-runbook.md)를 따릅니다.
+로그에 `Updated proxied A record` 또는 `DNS already points to`가 표시되고, 실행 후 상태는 `inactive (dead)`, `Result=success`입니다. 실패하거나 응답이 유실되면 [운영 런북의 DNS 재실행 절차](production-runbook.md#dns-유닛-재실행)를 따릅니다.
 
 ## 8. 첫 기동, 초기 DB 확인과 시드
 
@@ -302,11 +302,11 @@ SQL
 sudo sh scripts/deploy/seed-prod.sh
 ```
 
-`90`, `91`, `93`, `94` 시드의 `Loading` 로그와 `table`·`rows` 집계가 출력되고 `member`는 여전히 0건입니다. `93`의 가상 카드는 데모 카드 등록용입니다. 기동 직후와 주요 API 호출 후 메모리·스왑·재시작은 [운영 런북의 메모리 기록 절차](production-runbook.md)에 따라 기록합니다.
+`90`, `91`, `93`, `94` 시드의 `Loading` 로그와 `table`·`rows` 집계가 출력되고 `member`는 여전히 0건입니다. `93`의 가상 카드는 데모 카드 등록용입니다. 기동 직후와 주요 API 호출 후 메모리·스왑·재시작은 [운영 런북의 메모리 확인 절차](production-runbook.md#메모리-확인)에 따라 기록합니다.
 
-## 9. 이슈 #122 완료 검사
+## 9. 설치 결과 검증
 
-### 인증서와 갱신
+### 원본 인증서 확인
 
 **서버 `/opt/yigo`**에서 SNI로 nginx가 제공하는 원본 인증서를 확인하고 nginx 컨테이너 ID와 재시작 수를 기록합니다.
 
@@ -317,7 +317,11 @@ prod ps -q nginx
 sudo docker inspect --format '{{.RestartCount}}' "$(prod ps -q nginx)"
 ```
 
-발급자가 Let's Encrypt이고 유효기간 안에 있어야 합니다. 최초 배포 증빙에서만 실제 갱신을 한 번 실행하고 위 조회를 반복합니다.
+**기대 결과:** 발급자가 Let's Encrypt이고 인증서가 유효기간 안에 있습니다.
+
+### 강제 갱신(최초 설치 때 한 번만)
+
+**서버 `/opt/yigo`**에서 최초 설치 증빙을 위해 인증서를 강제 갱신합니다. 갱신 후 원본 인증서 확인 명령을 다시 실행해 갱신 전후의 지문, 컨테이너 ID, 재시작 수를 비교합니다.
 
 **경고** 강제 갱신은 운영 인증서를 새로 발급합니다. 동일 식별자 집합의 신규 인증서에는 7일당 5장 한도가 적용될 수 있습니다. 증빙용으로 한 번만 실행합니다. [Let's Encrypt 발급 한도](https://letsencrypt.org/docs/rate-limits/)
 
@@ -325,30 +329,68 @@ sudo docker inspect --format '{{.RestartCount}}' "$(prod ps -q nginx)"
 sudo certbot renew --cert-name yigo-prod --force-renewal
 ```
 
-갱신 전후 SHA256 지문은 달라지고 컨테이너 ID와 재시작 수는 같아야 합니다.
+**기대 결과:** 갱신 전후 SHA256 지문은 달라지고 컨테이너 ID와 재시작 수는 같습니다.
 
-### 브라우저와 외부 포트
+### 보안 헤더
 
-**로컬 PowerShell**에서 Cloudflare를 경유한 헤더와 비Cloudflare 네트워크에서 원본에 직접 연결되는 포트를 확인합니다. 같은 포트 스캔을 SSH 비허용 IP에서도 실행합니다. 이후 API 시험에서도 같은 PowerShell 창의 `$base`를 사용합니다.
+**로컬 PowerShell**에서 아래 블록의 `$base`를 지정하고 `curl.exe` 두 줄로 Cloudflare를 경유한 응답 헤더를 확인합니다. 이후 API 시험에서도 같은 PowerShell 창의 `$base`를 사용합니다.
 
 ```powershell
 $base = 'https://doori.moiys.cloud'
 curl.exe -sSI "$base/"
 curl.exe -sSI "$base/api/terms"
+```
+
+**기대 결과:** 두 HTTPS 응답에 `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`가 각각 한 번 표시되고 nginx 버전이 노출되지 않습니다.
+
+### 외부 포트
+
+**로컬 PowerShell**에서 비Cloudflare 네트워크를 사용해 원본에 연결되는 포트를 확인합니다. 위 블록의 `nmap` 명령에 EC2 공인 IPv4를 넣어 실행하고, SSH 비허용 IP에서도 같은 명령을 실행합니다.
+
+```powershell
 nmap -Pn -p 22,80,443,3306,6379,8080,8081,9090,3000 '<EC2 공인 IPv4>'
 ```
 
-두 HTTPS 응답에서 `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`가 각각 한 번 표시되고 nginx 버전이 노출되지 않아야 합니다. 원본의 서비스 포트는 `closed` 또는 `filtered`이고 22는 허용 IP에서만 열려 있어야 합니다.
+**기대 결과:** 원본의 서비스 포트는 `closed` 또는 `filtered`이고 22는 허용 IP에서만 열려 있습니다.
 
-**서버**에서 가입 시험 전에 8단계 시드 결과의 `member`가 0건이고, `Loading` 로그에 `90`, `91`, `93`, `94`만 표시됐는지 확인합니다. 운영 적재는 [시드 스크립트](../scripts/deploy/seed-prod.sh)로 수행하며 [로컬 개발 시드](../backend/db/data.sql)는 적재하지 않습니다.
+### 가입 전 시드 확인
 
-**로컬 브라우저**에서 위 확인을 마친 뒤 시험 계정으로 약관에 동의하고 가입 인증 메일을 받아 가입한 다음 비밀번호 재설정 메일까지 확인합니다. 등록된 SPA 경로 `/auth/login`에서 새로고침해 200과 정상 화면을 확인합니다.
+**서버**에서 가입 시험 전에 8단계 [시드 스크립트](../scripts/deploy/seed-prod.sh) 실행 결과의 `member` 집계와 `Loading` 로그를 확인합니다.
 
-**로컬 브라우저** 개발자 도구의 `Network`를 열고 시험 계정으로 로그인합니다. `POST /api/auth/login`의 응답에서 `refreshToken` 쿠키의 `Secure`, `HttpOnly`, `SameSite=Lax`를 확인합니다. 액세스 토큰 만료(10분) 후 인증이 필요한 화면에서 `POST /api/auth/token` 200을 확인합니다. `Origin`이 붙은 인증 POST가 CORS 403으로 막히지 않는지도 확인합니다.
+**기대 결과:** `member`가 0건이고 `Loading` 로그에는 `90`, `91`, `93`, `94`만 표시됩니다. [로컬 개발 시드](../backend/db/data.sql)는 적재되지 않습니다.
 
-### 관리 API와 요청 제한
+### 가입과 메일
 
-**로컬 브라우저 → PowerShell**에서 로그인 또는 재발급 응답의 `data.accessToken`을 복사해 숨김 입력으로 전달합니다. 토큰 값을 명령줄, 이슈 기록, 스크린샷에 남기지 않습니다.
+**로컬 브라우저**에서 가입 전 시드 확인을 마친 뒤 시험 계정으로 약관에 동의하고 가입 인증 메일을 받아 가입합니다. 비밀번호 재설정 메일을 요청해 수신을 확인하고 등록된 SPA 경로 `/auth/login`에서 새로고침합니다.
+
+**기대 결과:** 가입 인증 메일과 비밀번호 재설정 메일이 도착하고 가입에 성공합니다. `/auth/login`을 새로고침하면 `200`과 정상 화면이 반환됩니다.
+
+### 로그인과 재발급
+
+**로컬 브라우저**에서 개발자 도구의 `Network`를 열고 시험 계정으로 로그인합니다. `POST /api/auth/login` 응답에서 `refreshToken` 쿠키 속성을 확인합니다. 액세스 토큰 만료(10분) 후 인증이 필요한 화면에서 `POST /api/auth/token` 응답을 확인합니다. `Origin`이 붙은 인증 POST 응답도 확인합니다.
+
+**기대 결과:** `refreshToken` 쿠키에 `Secure`, `HttpOnly`, `SameSite=Lax`가 표시됩니다. 재발급은 `200`이고 `Origin`이 붙은 인증 POST는 CORS `403`으로 차단되지 않습니다.
+
+### 허용하지 않은 도메인·Host 요청 거부
+
+**서버**에서 Cloudflare를 거치지 않고 `127.0.0.1`의 nginx에 직접 요청합니다. 먼저 허용 도메인으로 정상 응답을 확인한 뒤, 허용하지 않은 SNI와 Host를 각각 확인합니다.
+
+```bash
+curl --noproxy '*' -fsSI --resolve doori.moiys.cloud:443:127.0.0.1 https://doori.moiys.cloud/
+curl --noproxy '*' -ksSI --resolve moiys.cloud:443:127.0.0.1 https://moiys.cloud/
+curl --noproxy '*' -ksSI --resolve other.invalid:443:127.0.0.1 https://other.invalid/
+curl --noproxy '*' -ksSI https://127.0.0.1/
+curl --noproxy '*' -sSI --resolve doori.moiys.cloud:443:127.0.0.1 -H 'Host: other.invalid' https://doori.moiys.cloud/
+curl --noproxy '*' -sSI --resolve other.invalid:80:127.0.0.1 http://other.invalid/
+```
+
+**기대 결과:** 첫 요청은 `200`입니다. `moiys.cloud`, `other.invalid`, IP 직접 접속은 443에서 TLS 핸드셰이크 오류가 납니다. 허용 SNI에 다른 Host를 보낸 요청과 80의 다른 Host 요청은 HTTP 응답 없이 연결이 닫힙니다. curl은 TLS 라이브러리에 따라 빈 응답(`52`) 또는 연결 종료 오류(`56`)로 표시할 수 있습니다.
+
+### 관리 API 차단
+
+**로컬 브라우저 → PowerShell**에서 로그인 또는 재발급 응답의 `data.accessToken`을 복사해 숨김 입력으로 전달한 뒤 관리 API의 응답을 확인합니다.
+
+**주의** 토큰 값을 명령줄, 이슈 기록, 스크린샷에 남기지 않습니다.
 
 ```powershell
 $token = Read-Host '시험 계정 액세스 토큰' -MaskInput
@@ -360,9 +402,11 @@ try {
 }
 ```
 
-유효한 로그인 토큰으로 호출한 결과가 `404`여야 합니다.
+**기대 결과:** 유효한 로그인 토큰으로 호출하면 `404`가 반환됩니다.
 
-**로컬 PowerShell**에서 아래 세 경로를 티켓 검증용으로만 짧게 연속 호출합니다. `<시험 메일 주소>`는 본인이 받는 시험용 주소를 사용합니다. 가입 메일에는 미가입 주소, 재설정 메일에는 등록한 시험 계정 주소를 사용합니다. 로그인에는 일부러 틀린 문자열을 보냅니다.
+### 요청 제한
+
+**로컬 PowerShell**에서 아래 세 경로를 요청 제한 확인용으로만 짧게 연속 호출합니다. `<시험 메일 주소>`는 본인이 받는 시험용 주소를 사용합니다. 가입 메일에는 미가입 주소, 재설정 메일에는 등록한 시험 계정 주소를 사용합니다. 로그인에는 일부러 틀린 문자열을 보냅니다.
 
 ```powershell
 $loginBody = @{ email = '<시험 계정 메일 주소>'; password = 'invalid-for-rate-check' } | ConvertTo-Json -Compress
@@ -373,13 +417,21 @@ $resetBody = @{ email = '<시험 계정 메일 주소>' } | ConvertTo-Json -Comp
 1..5 | ForEach-Object { $resetBody | curl.exe -sS -H 'Content-Type: application/json' --data-binary '@-' -w '\n%{http_code}\n' "$base/api/auth/password/reset-link" }
 ```
 
-**서버 `/opt/yigo`**에서 `prod logs --tail 100 nginx`를 실행합니다. 경로별로 `429` 응답의 `TOO_MANY_REQUESTS`와 nginx 로그에 요청한 공인 IP가 찍혔는지 확인합니다. Cloudflare에도 요청 제한을 설정했다면 어느 계층이 차단했는지 로그를 대조합니다.
+**서버 `/opt/yigo`**에서 `prod logs --tail 100 nginx`를 실행해 세 경로의 요청 기록을 확인합니다. Cloudflare에도 요청 제한을 설정했다면 어느 계층이 차단했는지 로그를 대조합니다.
 
-### EC2 재기동 후 자동 복구
+**기대 결과:** 세 경로 각각에서 nginx의 `429` 응답에 `TOO_MANY_REQUESTS`가 표시되고 nginx 로그에 요청한 공인 IP가 기록됩니다.
 
-**AWS 콘솔 서울**에서 6개 서비스가 기동 중인 상태로 `EC2 → Instances → 인스턴스 선택 → Instance state → Stop instance`를 실행합니다. 자동 복구 검사를 위해 `prod stop`은 실행하지 않습니다. `Stopped` 상태에서 `Start instance`를 선택한 뒤 `Running`과 상태 검사 통과를 확인하고 현재 공인 IPv4를 기록합니다. [EC2 정지·시작](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html) · [Docker 재시작 정책](https://docs.docker.com/engine/containers/start-containers-automatically/)
+### EC2 인스턴스 재기동
 
-**로컬 PowerShell → 서버 `/opt/yigo`**에서 3단계의 SSH 명령에 현재 IP를 넣어 연결하고, 6단계의 `prod` 함수를 다시 정의합니다. `up-prod.sh`를 실행하지 않은 상태에서 이번 부팅의 DNS 로그와 서비스 상태를 확인합니다.
+**AWS 콘솔 서울**에서 6개 서비스가 기동 중인 인스턴스를 정지했다가 다시 시작합니다. 자동 복구 검사를 위해 `prod stop`은 실행하지 않습니다.
+
+`EC2 → Instances → 인스턴스 선택 → Instance state → Stop instance`를 실행합니다. `Stopped` 상태에서 `Start instance`를 선택합니다. 인스턴스가 `Running`으로 표시되고 상태 검사를 통과하면 현재 공인 IPv4를 기록합니다. [EC2 정지·시작](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html) · [Docker 재시작 정책](https://docs.docker.com/engine/containers/start-containers-automatically/)
+
+**기대 결과:** 인스턴스가 `Stopped`에서 `Running`으로 전환되고 상태 검사를 통과합니다.
+
+### DNS와 서비스 자동 복구
+
+**서버 `/opt/yigo`**에서 3단계의 SSH 명령에 현재 IP를 넣어 연결하고, 6단계의 `prod` 함수를 다시 정의합니다. `up-prod.sh`를 실행하지 않은 상태에서 이번 부팅의 DNS 로그와 서비스 상태를 확인합니다.
 
 ```bash
 sudo journalctl -b -u yigo-dns-update.service --no-pager
@@ -388,20 +440,24 @@ prod ps
 prod logs --timestamps --tail 100 backend
 ```
 
-`Updated proxied A record` 또는 `DNS already points to`, `Result=success`, 6개 서비스 기동, 이번 부팅 이후 `Started WalletApplication`을 확인합니다. **Cloudflare 콘솔**의 `DNS → Records`에서 `doori`의 A 레코드가 현재 공인 IPv4를 가리키고 `Proxied`인지 대조합니다.
+**Cloudflare 콘솔**의 `DNS → Records`에서 `doori`의 A 레코드를 현재 공인 IPv4와 대조하고 프록시 상태를 확인합니다.
 
-**로컬 PowerShell**에서 백엔드 시작 완료 후 HTTPS가 복구됐는지 확인합니다.
+**기대 결과:** 이번 부팅의 DNS 로그에 `Updated proxied A record` 또는 `DNS already points to`가 표시되고 유닛은 `Result=success`입니다. 6개 서비스가 기동하고 이번 부팅 이후 백엔드 로그에 `Started WalletApplication`이 표시됩니다. `doori`의 A 레코드는 현재 공인 IPv4를 가리키고 상태는 `Proxied`입니다.
+
+### HTTPS 자동 복구
+
+**로컬 PowerShell**에서 백엔드 시작 완료 후 HTTPS가 복구됐는지 확인합니다. 수동 기동이나 DNS 재실행이 필요했다면 자동 복구 검사 결과에 실패와 원인을 남깁니다.
 
 ```powershell
 curl.exe -fsSI https://doori.moiys.cloud/
 curl.exe -fsS -o NUL -w '%{http_code}\n' https://doori.moiys.cloud/api/terms
 ```
 
-두 응답이 모두 `200`이면 자동 복구 성공으로 기록합니다. 수동 기동이나 DNS 재실행이 필요했다면 자동 복구 검사 결과에 실패와 원인을 남깁니다.
+**기대 결과:** 수동 기동이나 DNS 재실행 없이 두 응답이 모두 `200`입니다.
 
 ### 완료 기록표
 
-**담당자**는 아래 결과 칸을 채워 이슈에 남깁니다. 모니터링 터널은 [운영 런북](production-runbook.md)을 따릅니다.
+아래 표는 9단계뿐 아니라 1·6·8단계와 [운영 런북의 모니터링](production-runbook.md#4-모니터링) 결과를 모은 전체 설치 기록입니다. 문서의 결과 칸은 비워 둡니다. 표를 배포 이슈나 PR에 복사한 뒤 그곳에서 결과 칸을 채웁니다.
 
 | 위치 | 확인 방법 | 기대 결과 | 결과 |
 | --- | --- | --- | --- |
@@ -412,6 +468,7 @@ curl.exe -fsS -o NUL -w '%{http_code}\n' https://doori.moiys.cloud/api/terms
 | 로컬 | 브라우저 로그인·재발급·Origin POST | 쿠키 `Secure`·`HttpOnly`·`SameSite=Lax`, 재발급 200, CORS 403 없음 | |
 | 로컬 | 약관·가입·이메일 인증·재설정 | 네이버 인증·재설정 메일 수신, 가입 성공 | |
 | 로컬 | HTTPS 헤더·SPA 새로고침 | 헤더 4종 각 1회, nginx 버전 미노출, 딥링크 200 | |
+| 서버 | 허용하지 않은 도메인·Host 요청 거부 | 허용 도메인 `200`, 다른 SNI·IP의 TLS 거부, 다른 Host에 HTTP 응답 없음 | |
 | 로컬·서버 | 세 인증 경로 반복 요청과 nginx 로그 | nginx 429와 요청자 공인 IP 기록 | |
 | 서버 | 8단계 전용 계정·초기 데이터 조회 | 앱 계정, `wallet.*` 권한, 초기 회원·토큰 각 0건 | |
 | 서버 | 가입 전에 운영 시드의 `Loading` 로그와 `member` 집계 확인 | `90`, `91`, `93`, `94`만 적재, `data.sql` 미적재, `member` 0건 | |
