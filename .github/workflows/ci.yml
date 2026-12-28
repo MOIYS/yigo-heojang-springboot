@@ -50,7 +50,7 @@ jobs:
     # 통합 테스트가 실 MySQL을 요구한다(H2 배제). 로컬 docker-compose의 yigo-mysql과 같은 이미지.
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4.13.1
         env:
           MYSQL_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           MYSQL_DATABASE: ${{ env.CI_DB_NAME }}
@@ -102,7 +102,7 @@ jobs:
         run: |
           mysql -h "$CI_DB_HOST" -P "$CI_DB_PORT" -u"$CI_DB_USER" -p"$CI_DB_PASSWORD" \
             -e "CREATE DATABASE wallet_seed_check CHARACTER SET utf8mb4"
-          for f in src/main/resources/db/migration/V1__init_schema.sql db/data.sql db/91_seed_card_benefit.sql db/92_seed_user_data.sql; do
+          for f in src/main/resources/db/migration/V1__init_schema.sql db/90_seed_reference_data.sql db/data.sql db/91_seed_card_benefit.sql db/92_seed_user_data.sql; do
             echo "적재: $f"
             mysql -h "$CI_DB_HOST" -P "$CI_DB_PORT" -u"$CI_DB_USER" -p"$CI_DB_PASSWORD" --default-character-set=utf8mb4 \
               wallet_seed_check < "$f"
@@ -180,7 +180,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4.13.1
         env:
           MYSQL_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           MYSQL_DATABASE: ${{ env.CI_DB_NAME }}
@@ -210,7 +210,7 @@ jobs:
       - name: Load schema and seed into MySQL
         working-directory: backend
         run: |
-          for f in src/main/resources/db/migration/V1__init_schema.sql db/data.sql db/91_seed_card_benefit.sql db/92_seed_user_data.sql; do
+          for f in src/main/resources/db/migration/V1__init_schema.sql db/90_seed_reference_data.sql db/data.sql db/91_seed_card_benefit.sql db/92_seed_user_data.sql; do
             mysql -h "$CI_DB_HOST" -P "$CI_DB_PORT" -u"$CI_DB_USER" -p"$CI_DB_PASSWORD" --default-character-set=utf8mb4 "$CI_DB_NAME" < "$f"
           done
 
@@ -298,7 +298,7 @@ jobs:
           docker run --detach --name yigo-mysql --publish "$CI_DB_PORT:3306" \
             --env "MYSQL_ROOT_PASSWORD=$CI_DB_PASSWORD" \
             --env "MYSQL_DATABASE=$CI_DB_NAME" \
-            mysql:8.0
+            mysql:8.4.13.1
 
           for attempt in {1..20}; do
             if docker exec yigo-mysql mysqladmin ping \
@@ -393,7 +393,7 @@ jobs:
       # Newman fixture가 요구하는 데이터만 기존 순서 그대로 추가한다.
       - name: Load API test seed data
         run: |
-          for f in backend/db/data.sql backend/db/91_seed_card_benefit.sql backend/db/92_seed_user_data.sql backend/db/93_seed_mock_card.sql; do
+          for f in backend/db/90_seed_reference_data.sql backend/db/data.sql backend/db/91_seed_card_benefit.sql backend/db/92_seed_user_data.sql backend/db/93_seed_mock_card.sql; do
             echo "적재: $f"
             docker exec -i --env "MYSQL_PWD=$CI_DB_PASSWORD" yigo-mysql \
               mysql --user="$CI_DB_USER" --database="$CI_DB_NAME" --default-character-set=utf8mb4 < "$f"

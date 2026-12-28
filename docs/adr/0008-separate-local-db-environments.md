@@ -49,7 +49,7 @@
 **비용 및 제약:**
 - `DB_URL`이나 `-Ddb.url`을 직접 지정하면 기본 테스트 DB(wallet_test) 치환보다 직접 지정한 설정이 우선 적용됩니다. 성능 측정 창에 `wallet_perf`용 `DB_URL`이 남아 있으면 테스트도 그 DB에 연결되므로 README에 주의 사항을 명시했습니다.
 - 데이터는 분리되지만 세 DB가 MySQL 인스턴스의 자원을 공유하므로, 로컬 성능 수치는 다른 작업의 영향을 받을 수 있습니다.
-- k6 테스트 시드가 의존하는 기초 시드(`data.sql`, `91_seed_card_benefit.sql`)는 Flyway 대상이 아니어서, `wallet_perf`를 처음 준비할 때 한 번 수동으로 적재해야 합니다.
+- k6 테스트 시드가 의존하는 기초 시드(`90_seed_reference_data.sql`, `data.sql`, `91_seed_card_benefit.sql`)는 Flyway 대상이 아니어서, `wallet_perf`를 처음 준비할 때 한 번 수동으로 적재해야 합니다.
 
 ### 향후 방향
 

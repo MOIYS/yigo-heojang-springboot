@@ -7,7 +7,8 @@
 -- id 로 적었을 때 URL 18건이 에러 없이 엉뚱한 제공사에 들어갔다.
 -- 이름이 없으면 서브쿼리가 NULL 을 돌려주고 NOT NULL 제약에 걸려 즉시 실패한다. 조용히 틀리는 것보다 낫다.
 --
--- 실행 순서: Flyway V1 → data.sql → 91 → 92 → 93 → 이 파일
+-- 로컬 시연: Flyway V1 → 90_seed_reference_data.sql → data.sql → 91 → 92 → 93 → 이 파일
+-- 최소 데이터 시연: Flyway V1 → 90_seed_reference_data.sql → 91 → 93 → 이 파일
 
 -- 1) 공식 사이트 URL 컬럼.
 --    Flyway V1에는 이 컬럼이 이미 들어 있다. 새로 세팅하는 사람은 여기서 아무 일도 일어나지 않는다.

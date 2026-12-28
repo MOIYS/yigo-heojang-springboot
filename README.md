@@ -218,6 +218,8 @@ sequenceDiagram
 
 API 계약 테스트와 성능 테스트의 실행 방법은 각 테스트 문서를 참고합니다.
 
+EC2 배포와 인증서·DNS 자동화 설정은 [최초 설치 절차](docs/production-setup.md)를 따릅니다. 버전 교체, 정지·재기동, 모니터링은 [운영 런북](docs/production-runbook.md)을 참고합니다.
+
 ## 테스트·검증
 
 | 종류             | 도구                        | 문서                                   |

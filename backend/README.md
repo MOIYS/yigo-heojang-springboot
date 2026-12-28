@@ -5,7 +5,7 @@
 ## 요구 환경
 
 - JDK 21
-- MySQL 8.0
+- MySQL 8.4
 - Redis 7.2 
 - Docker 및 Docker Compose (컨테이너 실행 시)
 
@@ -66,6 +66,8 @@ java -jar .\target\yigo-heojang-backend.jar
 
 `db.properties`와 `redis.properties`의 호스트와 비밀번호를 Docker 환경에 맞춘 뒤 JAR를 빌드합니다.
 Backend만 확인할 때는 MySQL, Redis, Backend 서비스만 실행합니다.
+
+**경고** 기존 MySQL 8.0 볼륨을 8.4로 기동하면 같은 볼륨을 8.0에서 다시 사용할 수 없습니다. 아래 명령을 실행하기 전에 8.0 데이터를 백업합니다. [MySQL 다운그레이드 경로](https://dev.mysql.com/doc/refman/8.4/en/downgrading.html)
 
 ```powershell
 .\mvnw.cmd clean package
@@ -128,20 +130,21 @@ docker exec -i yigo-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --u
 전체 시연 데이터는 다음 순서로 적재합니다.
 
 ```text
-Flyway V1 → data.sql → 91_seed_card_benefit.sql → 92_seed_user_data.sql
-          → 93_seed_mock_card.sql → 94_seed_membership_usage_place.sql
+Flyway V1 → 90_seed_reference_data.sql → data.sql → 91_seed_card_benefit.sql
+          → 92_seed_user_data.sql → 93_seed_mock_card.sql → 94_seed_membership_usage_place.sql
 ```
 
 | 파일 | 역할 |
 | --- | --- |
-| `data.sql` | 회원·약관·카테고리·포인트 기본 데이터 |
+| `90_seed_reference_data.sql` | 약관·카테고리·포인트 제공사·사용처 기준 데이터 |
+| `data.sql` | 테스트 회원·인증·약관 동의·포인트·멤버십 이용 데이터 |
 | `91_seed_card_benefit.sql` | 카드·가맹점·실적 구간·혜택 마스터 |
 | `92_seed_user_data.sql` | 보유 카드·소비·결제·월별 계산 상태 |
 | `93_seed_mock_card.sql` | 카드 등록 시연과 Newman용 가상 카드 번호 |
 | `94_seed_membership_usage_place.sql` | 멤버십 사용처와 공식 사이트 |
 
 ```powershell
-$seedFiles = @('db/data.sql', 'db/91_seed_card_benefit.sql', 'db/92_seed_user_data.sql', 'db/93_seed_mock_card.sql', 'db/94_seed_membership_usage_place.sql')
+$seedFiles = @('db/90_seed_reference_data.sql', 'db/data.sql', 'db/91_seed_card_benefit.sql', 'db/92_seed_user_data.sql', 'db/93_seed_mock_card.sql', 'db/94_seed_membership_usage_place.sql')
 
 foreach ($seedFile in $seedFiles) {
   Get-Content -Raw $seedFile |
@@ -151,6 +154,8 @@ foreach ($seedFile in $seedFiles) {
 ```
 
 일반 CI는 `92_seed_user_data.sql`까지, Newman CI는 `93_seed_mock_card.sql`까지 적재합니다.
+
+포트폴리오 데모처럼 접근이 제한된 배포 환경에서 빈 DB를 준비할 때는 `Flyway V1 → 90_seed_reference_data.sql → 91 → 93 → 94` 순서로 적재합니다. `93`은 카드 등록 시연용 가상 번호를 제공합니다. 적재 직후 `member`와 `refresh_token`은 비어 있습니다.
 
 <details>
 <summary>기존 Docker DB를 삭제하고 V1부터 다시 적용하기</summary>
@@ -170,7 +175,7 @@ docker exec yigo-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DAT
 
 ### 단위·통합 테스트와 JaCoCo
 
-통합 테스트에는 MySQL 8과 Redis 7.2가 필요합니다. 호스트에서 Maven을 실행할 때는 `db.properties`와 `redis.properties`에 호스트에서 접속할 수 있는 주소를 사용합니다. 기본 JDBC URL은 `db.properties`의 호스트·포트·옵션을 유지하고 DB 이름만 `wallet_test`로 바꿉니다. 기존 DB 계정에 `wallet_test` 접근 권한이 필요합니다. 명시적으로 지정한 `DB_URL` 또는 `-Ddb.url`이 기본 URL보다 우선합니다.
+통합 테스트에는 MySQL 8.4와 Redis 7.2가 필요합니다. 호스트에서 Maven을 실행할 때는 `db.properties`와 `redis.properties`에 호스트에서 접속할 수 있는 주소를 사용합니다. 기본 JDBC URL은 `db.properties`의 호스트·포트·옵션을 유지하고 DB 이름만 `wallet_test`로 바꿉니다. 기존 DB 계정에 `wallet_test` 접근 권한이 필요합니다. 명시적으로 지정한 `DB_URL` 또는 `-Ddb.url`이 기본 URL보다 우선합니다.
 
 `backend-test` CI도 빈 `wallet_test`에서 시작합니다. 테스트 컨텍스트가 기동될 때 Flyway가 V1을 적용하고, 테스트는 기존 픽스처를 사용합니다. 테스트 데이터는 트랜잭션 롤백 또는 테스트 종료 후 정리합니다.
 JWT는 `src/test/resources/jwt.properties`의 테스트 전용 값을 사용합니다.
