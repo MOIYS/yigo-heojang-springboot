@@ -61,6 +61,7 @@ services:
       - '127.0.0.1:8080:8080'
     environment:
       JWT_ACCESS_TOKEN_SECRET: ${JWT_ACCESS_TOKEN_SECRET:?JWT_ACCESS_TOKEN_SECRET is required}
+      DEMO_GUEST_ENABLED: ${DEMO_GUEST_ENABLED:-true}
     volumes:
       - ./target/yigo-heojang-backend.jar:/app/yigo-heojang-backend.jar:ro
 

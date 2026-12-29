@@ -4,6 +4,8 @@ import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useCardStore } from '@/stores/cardStore';
+import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction } from '@/api/guestAccess';
 import { getUserCardDetail } from '@/api/cardApi';
 import { getCardMonthlyStatus, getTransactions } from '@/api/walletApi';
 
@@ -12,6 +14,7 @@ import BottomNavigation from '@/components/layout/BottomNavigation.vue';
 import { useToast } from '@/composables/useToast';
 
 const cardStore = useCardStore();
+const authStore = useAuthStore();
 
 const route = useRoute();
 
@@ -96,6 +99,10 @@ const closeDelete = () => {
 
   */
 const confirmDelete = () => {
+  if (blockGuestAction(authStore.user)) {
+    showDeleteModal.value = false;
+    return;
+  }
 
   const cardId = Number(route.params.id);
 

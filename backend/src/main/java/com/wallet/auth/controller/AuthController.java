@@ -94,8 +94,15 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
-        LoginResult result = authService.login(request);
+        return loginResponse(authService.login(request));
+    }
 
+    @PostMapping("/guest-login")
+    public ResponseEntity<ApiResponse<LoginResponse>> loginGuest() {
+        return loginResponse(authService.loginGuest());
+    }
+
+    private ResponseEntity<ApiResponse<LoginResponse>> loginResponse(LoginResult result) {
         ResponseCookie refreshTokenCookie = createRefreshTokenCookie(
             result.refreshToken(),
             result.refreshTokenExpiresIn()

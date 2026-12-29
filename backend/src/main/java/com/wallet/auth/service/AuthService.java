@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +55,9 @@ public class AuthService {
     private final TermAgreementMapper termAgreementMapper;
     private final SignupEmailVerificationService signupEmailVerificationService;
     private final Clock clock;
+
+    @Value("${demo.guest.enabled:false}")
+    private boolean guestEnabled;
 
     @Transactional
     public SignupResponse signup(SignupRequest request) {
@@ -114,6 +118,23 @@ public class AuthService {
         }
         validateActiveMember(lockedMember);
 
+        return issueLoginSession(member);
+    }
+
+    @Transactional
+    public LoginResult loginGuest() {
+        Long guestId = guestEnabled ? memberMapper.findReadyGuestId() : null;
+        if (guestId == null) {
+            throw new BusinessException(ErrorCode.GUEST_UNAVAILABLE);
+        }
+        Member guest = memberMapper.findByIdForUpdate(guestId);
+        if (guest == null || !guest.isGuest() || !"ACTIVE".equals(guest.getMemberStatus())) {
+            throw new BusinessException(ErrorCode.GUEST_UNAVAILABLE);
+        }
+        return issueLoginSession(guest);
+    }
+
+    private LoginResult issueLoginSession(Member member) {
         String accessToken = jwtTokenProvider.createAccessToken(member);
         String refreshToken = refreshTokenGenerator.generate();
 

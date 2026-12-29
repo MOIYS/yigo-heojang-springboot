@@ -38,6 +38,14 @@ public interface MemberMapper {
 
     int insertMember(Member member);
 
+    Long findActiveGuestIdForUpdate(@Param("email") String email);
+
+    Long findReadyGuestId();
+
+    boolean isGuestById(@Param("memberId") Long memberId);
+
+    int insertGuestMember(Member member);
+
     int updateMemberInfo(
         @Param("memberId") Long memberId,
         @Param("nickname") String nickname

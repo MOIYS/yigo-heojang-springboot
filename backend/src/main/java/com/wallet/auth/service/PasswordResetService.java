@@ -49,7 +49,7 @@ public class PasswordResetService {
 
         Member member = memberMapper.findByEmail(email);
 
-        if (member == null || !isActiveMember(member)) {
+        if (member == null || member.isGuest() || !isActiveMember(member)) {
             return;
         }
 
@@ -93,7 +93,7 @@ public class PasswordResetService {
         String email = normalizeEmail(request.email());
 
         Member member = memberMapper.findByEmail(email);
-        if (member == null || !isActiveMember(member)) {
+        if (member == null || member.isGuest() || !isActiveMember(member)) {
             throw new BusinessException(ErrorCode.PASSWORD_RESET_CODE_INVALID);
         }
 
@@ -147,7 +147,7 @@ public class PasswordResetService {
 
         Member member = memberMapper.findById(verification.getMemberId());
 
-        if (member == null || !isActiveMember(member)) {
+        if (member == null || member.isGuest() || !isActiveMember(member)) {
             throw new BusinessException(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
         }
 

@@ -1,8 +1,8 @@
 ﻿<script setup>
-import { ref, computed, onMounted } from 'vue';
+import { isGuestReadOnlyError } from '@/api/guestAccess';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { usePersonalizationStore } from '@/stores/personalization';
-import { getPersonalization, updatePersonalization } from '@/api/personalizationApi';
 
 import PageHeader from '@/components/common/PageHeader.vue';
 import AppButton from '@/components/common/AppButton.vue';
@@ -231,14 +231,16 @@ const getMatchedAlias = (brand, keyword) => {
   });
 };
 
-// Store의 categories 참조 (양방향 바인딩)
-const categories = computed(() => personalizationStore.categories);
+const categories = ref(personalizationStore.createDraft());
+const loading = ref(true);
+const saving = ref(false);
+let mounted = true;
 
 /**
  * 뒤로가기
  */
 const goBack = () => {
-  router.go(-1);
+  if (!saving.value) router.go(-1);
 };
 
 /**
@@ -265,72 +267,38 @@ const removeTag = (category, index) => {
   category.tags.splice(index, 1);
 };
 
-// API에서 개인화 설정 조회 후 store 초기화
 const loadPersonalization = async () => {
   try {
-    const response = await getPersonalization();
-
-    // API 응답의 그룹/서브카테고리 구조를 store 형식으로 변환
-    const categoryMap = new Map();
-    if (response?.groups) {
-      for (const group of response.groups) {
-        for (const child of group.children) {
-          categoryMap.set(child.categoryCode, {
-            id: child.categoryId,
-            checked: child.selected,
-            tags: child.brands || [],
-          });
-        }
-      }
-    }
-
-    // store의 categories를 업데이트
-    categories.value = categories.value.map(cat => ({
-      ...cat,
-      id: categoryMap.get(cat.key)?.id || null,
-      checked: categoryMap.get(cat.key)?.checked || false,
-      tags: categoryMap.get(cat.key)?.tags || [],
-    }));
+    await personalizationStore.load();
   } catch (error) {
-    console.error('개인화 설정 조회 실패:', error);
+    showToast('error', error.response?.data?.message || '개인화 설정을 불러오지 못했습니다.');
+  } finally {
+    if (mounted) {
+      categories.value = personalizationStore.createDraft();
+      loading.value = false;
+    }
   }
 };
 
 const savePersonalization = async () => {
+  if (loading.value || saving.value) return;
+  saving.value = true;
   try {
-    // 선택된 카테고리의 ID만 수집
-    const categoryIds = categories.value
-      .filter(c => c.checked && c.id)
-      .map(c => c.id);
-
-    // 모든 브랜드를 배열로 변환 (categoryId + brandName)
-    const brands = [];
-    for (const category of categories.value) {
-      if (category.checked && category.id) {
-        for (const brand of category.tags) {
-          brands.push({
-            categoryId: category.id,
-            brandName: brand,
-          });
-        }
-      }
+    const saved = await personalizationStore.save(categories.value);
+    if (saved && mounted) {
+      showToast('success', '개인화 설정이 저장되었습니다.');
+      router.go(-1);
     }
-
-    await updatePersonalization({ categoryIds, brands });
-    personalizationStore.updateCategories(categories.value);
-    showToast('success', '개인화 설정이 저장되었습니다.');
-    router.go(-1);
   } catch (error) {
-    console.error('개인화 설정 저장 실패:', error);
-    showToast('error', error?.message || '개인화 설정 저장에 실패했습니다.');
+    if (!mounted || isGuestReadOnlyError(error)) return;
+    showToast('error', error.response?.data?.message || error.message || '개인화 설정 저장에 실패했습니다.');
+  } finally {
+    saving.value = false;
   }
 };
 
-// 초기 로드
-onMounted(() => {
-  loadPersonalization();
-});
-
+onMounted(loadPersonalization);
+onUnmounted(() => { mounted = false; });
 
 </script>
 
@@ -350,7 +318,7 @@ onMounted(() => {
       </p>
 
       <!-- 카테고리 리스트 -->
-      <div class="category-list">
+      <div v-if="!loading" class="category-list">
         <div
           v-for="category in categories"
           :key="category.key"
@@ -453,7 +421,7 @@ onMounted(() => {
 
       <!-- 완료 버튼 -->
       <div class="footer-button-area">
-        <AppButton text="개인화 설정 완료" @click="savePersonalization" />
+        <AppButton text="개인화 설정 완료" :disabled="loading || saving" @click="savePersonalization" />
       </div>
     </div>
   </div>

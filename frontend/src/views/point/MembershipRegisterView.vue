@@ -1,4 +1,5 @@
 ﻿<script setup>
+import { isGuestReadOnlyError } from '@/api/guestAccess';
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getMembershipProviders, registerMembership } from '@/api/walletApi'
@@ -167,6 +168,7 @@ const addMembership = async (membership) => {
     showModal.value = true
     membershipList.value = membershipList.value.filter((item) => item.id !== membership.id)
   } catch (error) {
+    if (isGuestReadOnlyError(error)) return;
     errorMessage.value = error?.response?.data?.message || error?.message || '멤버십 추가에 실패했습니다.'
   }
 }

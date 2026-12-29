@@ -13,6 +13,10 @@ public interface MemberDataCleanupMapper {
     // 반드시 먼저 실행해야 한다. 이 순서는 서비스 계층이 관리한다.
     int deleteNotificationByMemberId(@Param("memberId") Long memberId);
 
+    int deleteSimplePasswordVerificationByMemberId(@Param("memberId") Long memberId);
+
+    int deleteTermAgreementByMemberId(@Param("memberId") Long memberId);
+
     // member만 참조하는 독립적인 테이블이라 순서 제약이 없다.
     int deleteNotificationSettingByMemberId(@Param("memberId") Long memberId);
 
