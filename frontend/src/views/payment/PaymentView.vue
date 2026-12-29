@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { usePaymentStore } from '@/stores/payment';
 import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction } from '@/api/guestAccess';
 import { useCardStore } from '@/stores/cardStore';
 import { createPaymentQr, getPaymentQr, payWithQr } from '@/api/paymentQrApi';
 import { getPayment } from '@/api/walletApi';
@@ -416,6 +417,13 @@ const handleTouchMove = (e) => {
     }
 
     if (flipState.value.progress >= 0.5) {
+      if (blockGuestAction(authStore.user)) {
+        cardUpOffset.value = 0;
+        flipState.value.progress = 0;
+        flipState.value.index = null;
+        isDragging = false;
+        return;
+      }
       modalState.value.password = true;
     }
   }
@@ -618,6 +626,7 @@ const handleTimeoutCancel = () => {
 };
 
 const payment = async () => {
+  if (blockGuestAction(authStore.user)) return;
   try {
     if (!currentCard.value?.id) return;
     const qrData = await createPaymentQr(currentCard.value.id, 10000);
@@ -636,6 +645,7 @@ const closeModal = () => {
 onMounted(async () => {
   if (!isLogin.value) return;
 
+  personalizationStore.load().catch(error => console.error('개인화 설정 조회 실패:', error?.message));
   await cardStore.loadCards();
 
   // 카드 스와이프 힌트 (처음 1회만)

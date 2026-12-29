@@ -76,6 +76,8 @@ public class GuestDemoRefreshService {
     private void deleteGuestData(long memberId) {
         memberCleanup.deleteNotificationByMemberId(memberId);
         memberCleanup.deleteSimplePasswordVerificationByMemberId(memberId);
+        memberCleanup.deleteMemberPersonalizationBrandByMemberId(memberId);
+        memberCleanup.deleteMemberPersonalizationCategoryByMemberId(memberId);
         creditCleanup.deletePaymentQrByMemberId(memberId);
         creditCleanup.deletePaymentByMemberId(memberId);
         creditCleanup.deletePointHistoryByMemberId(memberId);

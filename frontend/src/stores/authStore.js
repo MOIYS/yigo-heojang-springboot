@@ -3,6 +3,7 @@
 import { ref, computed } from 'vue';
 import { defineStore } from 'pinia';
 import { useRouter } from 'vue-router';
+import { usePersonalizationStore } from './personalization';
 
 
 export const useAuthStore = defineStore(
@@ -70,7 +71,7 @@ export const useAuthStore = defineStore(
 
     // 로그인
     const setLogin = (loginToken, userInfo) => {
-      console.log('로그인 userInfo 확인:', userInfo);
+      usePersonalizationStore().reset();
 
       token.value = loginToken;
       user.value = userInfo;
@@ -103,6 +104,7 @@ export const useAuthStore = defineStore(
    
     // 로그아웃
     const logout = () => {
+      usePersonalizationStore().reset();
 
 
       token.value = null

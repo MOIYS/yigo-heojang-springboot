@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 
 import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction } from '@/api/guestAccess';
 import PageHeader from '@/components/common/PageHeader.vue';
 import AuthVerifyModal from '@/components/auth/AuthVerifyModal.vue';
 import SimplePasswordVerifyModal from '@/components/auth/SimplePasswordVerifyModal.vue';
@@ -46,7 +47,13 @@ const goPasswordChange = () => {
   router.push('/auth/password-change');
 };
 
+const openPasswordVerify = () => {
+  if (blockGuestAction(authStore.user)) return;
+  showPasswordVerify.value = true;
+};
+
 const openPinVerify = () => {
+  if (blockGuestAction(authStore.user)) return;
   showPinVerify.value = true;
 };
 
@@ -279,7 +286,7 @@ const navigateTo = (path) => {
     <!-- 비밀번호 변경 -->
     <div
       class="menu-item"
-      @click="showPasswordVerify = true"
+      @click="openPasswordVerify"
     >
 
       <span class="menu-label">

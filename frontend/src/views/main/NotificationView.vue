@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction } from '@/api/guestAccess';
 import {
   getNotifications,
   markNotificationAsRead,
@@ -139,6 +140,7 @@ const goBack = () => {
 // 화면을 먼저 바꾸고 서버에 보낸다. 응답을 기다렸다가 바꾸면 모달을 닫는 순간
 // 목록이 잠깐 안 읽음으로 남아 깜빡인다. 실패하면 원래 상태로 되돌린다.
 const readNotification = async (id) => {
+  if (authStore.user?.isGuest) return;
 
   const target = notifications.value.find(
     item => item.id === id
@@ -174,6 +176,7 @@ const readNotification = async (id) => {
 // 한 번에 처리하는 API가 없어 안 읽은 것만 골라 각각 호출한다.
 // 화면에 최대 50건이라 요청 수가 통제된다.
 const readAll = async () => {
+  if (blockGuestAction(authStore.user)) return;
 
   const unread = notifications.value.filter(item => !item.isRead);
 

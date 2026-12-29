@@ -371,6 +371,20 @@ nmap -Pn -p 22,80,443,3306,6379,8080,8081,9090,3000 '<EC2 공인 IPv4>'
 
 **기대 결과:** `refreshToken` 쿠키에 `Secure`, `HttpOnly`, `SameSite=Lax`가 표시됩니다. 재발급은 `200`이고 `Origin`이 붙은 인증 POST는 CORS `403`으로 차단되지 않습니다.
 
+### 게스트 로그인과 데모 데이터 확인
+
+**서버**에서 가입 전 시드 확인을 마친 뒤 [운영 게스트 데모 데이터 활성화](../backend/README.md#운영-게스트-데모-데이터-활성화)를 따라 백엔드를 기동합니다. `게스트 데모 데이터 갱신 완료` 로그 또는 KST 당일 성공 기록을 확인합니다.
+
+**로컬 브라우저**에서 로그아웃한 뒤 로그인 화면의 **게스트로 둘러보기**를 누릅니다. `POST /api/auth/guest-login`이 `200`이고 기존 로그인과 같은 쿠키 속성이 표시되는지 확인합니다. 카드 7장, 포인트 3종, 멤버십 2건이 보여야 합니다. 결제 추천 화면에서 관심 카테고리 또는 브랜드를 고르고 예상 결제금액(예: `10000`원)을 입력한 뒤 추천 카드가 표시되는지 확인합니다. 카드 고정이나 닉네임 변경을 시도하면 `403`과 조회 전용 안내가 표시됩니다. 결제 화면에서는 간편비밀번호 입력 전에 안내가 표시됩니다.
+
+**서버**에서 8단계와 같은 MySQL 접속 방식으로 [개발용 시드](../backend/db/data.sql)의 회원 3개가 없는지 확인합니다. 아래 조회의 결과는 0건이어야 합니다.
+
+```sql
+SELECT COUNT(*) FROM member
+WHERE email IN ('active@example.com', 'suspended@example.com', 'withdrawn@example.com');
+```
+
+
 ### 허용하지 않은 도메인·Host 요청 거부
 
 **서버**에서 Cloudflare를 거치지 않고 `127.0.0.1`의 nginx에 직접 요청합니다. 먼저 허용 도메인으로 정상 응답을 확인한 뒤, 허용하지 않은 SNI와 Host를 각각 확인합니다.
@@ -406,20 +420,21 @@ try {
 
 ### 요청 제한
 
-**로컬 PowerShell**에서 아래 세 경로를 요청 제한 확인용으로만 짧게 연속 호출합니다. `<시험 메일 주소>`는 본인이 받는 시험용 주소를 사용합니다. 가입 메일에는 미가입 주소, 재설정 메일에는 등록한 시험 계정 주소를 사용합니다. 로그인에는 일부러 틀린 문자열을 보냅니다.
+**로컬 PowerShell**에서 아래 네 경로를 요청 제한 확인용으로만 짧게 연속 호출합니다. `<시험 메일 주소>`는 본인이 받는 시험용 주소를 사용합니다. 가입 메일에는 미가입 주소, 재설정 메일에는 등록한 시험 계정 주소를 사용합니다. 로그인에는 일부러 틀린 문자열을 보냅니다.
 
 ```powershell
 $loginBody = @{ email = '<시험 계정 메일 주소>'; password = 'invalid-for-rate-check' } | ConvertTo-Json -Compress
 $signupBody = @{ email = '<미가입 시험 메일 주소>' } | ConvertTo-Json -Compress
 $resetBody = @{ email = '<시험 계정 메일 주소>' } | ConvertTo-Json -Compress
 1..8 | ForEach-Object { $loginBody | curl.exe -sS -H 'Content-Type: application/json' --data-binary '@-' -w '\n%{http_code}\n' "$base/api/auth/login" }
+1..8 | ForEach-Object { curl.exe -sS -o NUL -w '%{http_code}\n' -X POST "$base/api/auth/guest-login" }
 1..5 | ForEach-Object { $signupBody | curl.exe -sS -H 'Content-Type: application/json' --data-binary '@-' -w '\n%{http_code}\n' "$base/api/auth/signup/email-verifications" }
 1..5 | ForEach-Object { $resetBody | curl.exe -sS -H 'Content-Type: application/json' --data-binary '@-' -w '\n%{http_code}\n' "$base/api/auth/password/reset-link" }
 ```
 
-**서버 `/opt/yigo`**에서 `prod logs --tail 100 nginx`를 실행해 세 경로의 요청 기록을 확인합니다. Cloudflare에도 요청 제한을 설정했다면 어느 계층이 차단했는지 로그를 대조합니다.
+**서버 `/opt/yigo`**에서 `prod exec -T nginx nginx -t`와 `prod logs --tail 100 nginx`를 실행해 설정 문법과 네 경로의 요청 기록을 확인합니다. Cloudflare에도 요청 제한을 설정했다면 어느 계층이 차단했는지 로그를 대조합니다.
 
-**기대 결과:** 세 경로 각각에서 nginx의 `429` 응답에 `TOO_MANY_REQUESTS`가 표시되고 nginx 로그에 요청한 공인 IP가 기록됩니다.
+**기대 결과:** nginx 문법 검사가 성공하고 네 경로 각각에서 `429`가 반환됩니다. nginx 로그에 요청한 공인 IP가 기록되며, 응답 본문을 확인하면 코드가 `TOO_MANY_REQUESTS`입니다.
 
 ### EC2 인스턴스 재기동
 
@@ -469,7 +484,9 @@ curl.exe -fsS -o NUL -w '%{http_code}\n' https://doori.moiys.cloud/api/terms
 | 로컬 | 약관·가입·이메일 인증·재설정 | 네이버 인증·재설정 메일 수신, 가입 성공 | |
 | 로컬 | HTTPS 헤더·SPA 새로고침 | 헤더 4종 각 1회, nginx 버전 미노출, 딥링크 200 | |
 | 서버 | 허용하지 않은 도메인·Host 요청 거부 | 허용 도메인 `200`, 다른 SNI·IP의 TLS 거부, 다른 Host에 HTTP 응답 없음 | |
-| 로컬·서버 | 세 인증 경로 반복 요청과 nginx 로그 | nginx 429와 요청자 공인 IP 기록 | |
+| 로컬·서버 | 게스트를 포함한 네 인증 경로 반복 요청과 nginx 로그 | nginx 429와 요청자 공인 IP 기록 | |
+| 로컬 | 게스트 로그인과 데모 데이터, 금액 입력 후 추천 | 카드 7장·포인트 3종·멤버십 2건·카드 추천 | |
+| 서버 | 개발용 회원 3개 SQL 조회 | 일치하는 회원 0건 | |
 | 서버 | 8단계 전용 계정·초기 데이터 조회 | 앱 계정, `wallet.*` 권한, 초기 회원·토큰 각 0건 | |
 | 서버 | 가입 전에 운영 시드의 `Loading` 로그와 `member` 집계 확인 | `90`, `91`, `93`, `94`만 적재, `data.sql` 미적재, `member` 0건 | |
 | 로컬 | 시험 계정 토큰으로 관리 API 요청 | 404 | |

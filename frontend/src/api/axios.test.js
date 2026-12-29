@@ -122,6 +122,31 @@ describe('Access Token 재발급', () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it('게스트 로그인 요청의 401은 기존 세션 재발급을 시작하지 않는다', async () => {
+    const refresh = vi.fn(respondWithToken)
+    const adapter = mockRequests(refresh)
+    await expect(api.post('/api/auth/guest-login')).rejects.toMatchObject({ response: { status: 401 } })
+    expect(adapter).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('게스트 변경 거부는 공통 토스트 한 건으로 표시하고 실패를 호출자에 전달한다', async () => {
+    const { toast, closeToast } = useToast()
+    closeToast()
+    const adapter = vi.fn((config) => failWith(config, 403, 'GUEST_READ_ONLY'))
+    api.defaults.adapter = adapter
+    try {
+      await expect(api.patch('/api/members/me', {})).rejects.toMatchObject({ response: { status: 403 } })
+      const notice = toast.value
+      expect(notice).toMatchObject({ type: 'warning', message: '게스트는 조회만 가능합니다.' })
+      await expect(api.delete('/api/user-cards/1')).rejects.toMatchObject({ response: { status: 403 } })
+      expect(toast.value).toBe(notice)
+      expect(adapter.mock.calls.map(([config]) => config.url)).toEqual(['/api/members/me', '/api/user-cards/1'])
+    } finally {
+      closeToast()
+    }
+  })
+
   it('동시에 401을 받은 요청들은 한 번 재발급한 토큰으로 모두 성공한다', async () => {
     const gate = Promise.withResolvers()
     const refresh = vi.fn(async (config) => {

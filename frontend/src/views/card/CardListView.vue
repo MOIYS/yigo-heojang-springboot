@@ -1,4 +1,5 @@
 <script setup>
+import { isGuestReadOnlyError } from '@/api/guestAccess';
 
 import { computed, ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
@@ -148,6 +149,7 @@ const togglePin = async (id) => {
     target.pinned = !target.pinned;
     showToast('success', target.pinned ? '카드를 고정했습니다.' : '고정을 해제했습니다.');
   } catch (error) {
+    if (isGuestReadOnlyError(error)) return;
     console.error('카드 고정 변경 실패:', error);
     showToast('error', '카드 고정 변경에 실패했습니다.');
   }

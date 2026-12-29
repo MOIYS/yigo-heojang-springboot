@@ -77,6 +77,11 @@ public enum ErrorCode {
         "ACCESS_DENIED",
         "해당 기능에 대한 접근 권한이 없습니다."),
 
+    GUEST_READ_ONLY(
+        HttpStatus.FORBIDDEN,
+        "GUEST_READ_ONLY",
+        "게스트는 조회만 가능합니다."),
+
 
     // =========================================================================
     //  3. 리소스 예외 (Resource)
@@ -104,6 +109,11 @@ public enum ErrorCode {
         HttpStatus.INTERNAL_SERVER_ERROR,
         "SERVER_INTERNAL_ERROR",
         "서버 내부 오류가 발생했습니다."),
+
+    GUEST_UNAVAILABLE(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "GUEST_UNAVAILABLE",
+        "게스트 로그인을 이용할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 
     /** 챗봇 서버(별도 프로세스)에 연결하지 못하거나 응답이 늦은 경우 */
     CHATBOT_UNAVAILABLE(

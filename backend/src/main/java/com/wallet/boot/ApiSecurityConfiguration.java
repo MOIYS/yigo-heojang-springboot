@@ -41,8 +41,11 @@ import com.wallet.member.mapper.MemberMapper;
 @EnableWebSecurity
 class ApiSecurityConfiguration {
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final Set<String> READ_METHODS = Set.of("GET", "HEAD", "OPTIONS");
+    private static final Set<String> GUEST_POST_PATHS = Set.of("/api/recommendations", "/api/chat");
     private static final Set<String> PUBLIC_PATHS = Set.of(
         "/api/auth/login",
+        "/api/auth/guest-login",
         "/api/auth/logout",
         "/api/auth/token",
         "/api/auth/signup",
@@ -97,6 +100,11 @@ class ApiSecurityConfiguration {
         return request.getRequestURI().substring(request.getContextPath().length());
     }
 
+    private static boolean isGuestAllowed(HttpServletRequest request) {
+        return READ_METHODS.contains(request.getMethod())
+            || ("POST".equals(request.getMethod()) && GUEST_POST_PATHS.contains(requestPath(request)));
+    }
+
     private static Authentication readBearerToken(HttpServletRequest request) {
         if (isPublicRequest(request)) {
             return null;
@@ -140,6 +148,10 @@ class ApiSecurityConfiguration {
             long memberId = Long.parseLong(jwt.getToken().getSubject());
             String status = memberMapper.findStatusById(memberId);
             if ("ACTIVE".equals(status)) {
+                if (!isGuestAllowed(request) && memberMapper.isGuestById(memberId)) {
+                    errors.write(response, ErrorCode.GUEST_READ_ONLY);
+                    return;
+                }
                 var authentication = new JwtAuthenticationToken(jwt.getToken(), new AuthenticatedMember(memberId),
                     jwt.getAuthorities());
                 authentication.setDetails(jwt.getDetails());

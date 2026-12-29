@@ -6,6 +6,7 @@ import { createPaymentQr, payWithQr } from '@/api/paymentQrApi';
 
 import { usePaymentStore } from '@/stores/payment';
 import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction } from '@/api/guestAccess';
 import { usePersonalizationStore } from '@/stores/personalization';
 
 import { storeToRefs } from 'pinia';
@@ -203,7 +204,9 @@ const recommendedCards = ref([]);
 
 // 초기화
 onMounted(() => {
-  // mock 데이터는 추가하지 않음
+  if (authStore.isLogin()) {
+    personalizationStore.load().catch(error => console.error('개인화 설정 조회 실패:', error?.message));
+  }
 });
 
 
@@ -353,6 +356,7 @@ const cancelPayment = () => {
 
 // 결제하기
 const clickPayment = () => {
+  if (blockGuestAction(authStore.user)) return;
 
 
   if (!isLogin.value) {

@@ -3,6 +3,7 @@ package com.wallet.member.demo;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
 
 final class GuestDemoScenario {
 
@@ -21,6 +22,10 @@ final class GuestDemoScenario {
         new Selection(TAPTAP, "LIFESTYLE", "PACKAGE_2")
     );
     static final List<String> TERMS = List.of("SERVICE_TERMS", "PRIVACY_POLICY", "MARKETING_CONSENT");
+    static final Map<String, List<String>> INTEREST_BRANDS = Map.of(
+        "CAFE", List.of("스타벅스"),
+        "CONVENIENCE_STORE", List.of("GS25", "CU")
+    );
     static final String CJ_ONE = "CJ ONE";
     static final String HAPPY_POINT = "해피포인트";
     private static final String KB_POINT = "KB 포인트리";

@@ -1,4 +1,5 @@
 <script setup>
+import { isGuestReadOnlyError } from '@/api/guestAccess';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useCardStore } from '@/stores/cardStore';
@@ -193,6 +194,7 @@ const registerCard = async () => {
 
   } catch (error) {
 
+    if (isGuestReadOnlyError(error)) return;
     const code = error?.response?.data?.code;
 
     // 등록을 막은 이유를 사용자에게 알려준다.

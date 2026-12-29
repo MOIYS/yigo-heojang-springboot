@@ -59,7 +59,8 @@ class GuestDemoRefreshIntegrationTest {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final List<String> MEMBER_TABLES = List.of("user_card", "expense", "payment", "payment_qr",
         "point_wallet", "point_history", "membership_register", "member_term_agreement", "recommend_input",
-        "notification", "simple_password_verification", "refresh_token");
+        "notification", "simple_password_verification", "refresh_token", "member_personalization_category",
+        "member_personalization_brand");
     private static final List<String> CARD_TABLES = List.of("user_card_benefit_selection", "user_card_monthly_state",
         "user_benefit_usage");
     private static final AtomicReference<Instant> NOW = new AtomicReference<>();
@@ -144,6 +145,9 @@ class GuestDemoRefreshIntegrationTest {
         refreshService.refreshIfDue();
         long guestId = guestId();
         var first = snapshot(guestId);
+        assertThat(first.get("member_personalization_category")).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT brand_name FROM member_personalization_brand WHERE member_id = ?",
+            String.class, guestId)).containsExactlyInAnyOrder("스타벅스", "GS25", "CU");
 
         refreshService.refreshIfDue();
         assertThat(snapshot(guestId)).isEqualTo(first);
@@ -152,6 +156,8 @@ class GuestDemoRefreshIntegrationTest {
         refreshService.refreshIfDue();
         assertThat(guestId()).isEqualTo(guestId);
         snapshot(guestId).forEach((table, rows) -> assertThat(rows).as(table).hasSize(first.get(table).size()));
+        assertThat(jdbc.queryForList("SELECT brand_name FROM member_personalization_brand WHERE member_id = ?",
+            String.class, guestId)).containsExactlyInAnyOrder("스타벅스", "GS25", "CU");
         assertThat(lastRefreshDate()).isEqualTo(LocalDate.of(2027, 4, 2));
     }
 

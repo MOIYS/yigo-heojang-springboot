@@ -16,6 +16,7 @@
             name,
             nickname,
             member_status AS memberStatus,
+            is_guest AS guest,
             created_at AS createdAt,
             updated_at AS updatedAt,
             withdrawn_at AS withdrawnAt
@@ -34,6 +35,7 @@
             name,
             nickname,
             member_status AS memberStatus,
+            is_guest AS guest,
             created_at AS createdAt,
             updated_at AS updatedAt,
             withdrawn_at AS withdrawnAt
@@ -137,6 +139,17 @@
         INSERT INTO member (email, password_hash, name, nickname, member_status, is_guest)
         VALUES (#{email}, #{password}, #{name}, #{nickname}, #{memberStatus}, TRUE)
     </insert>
+
+    <select id="findReadyGuestId" resultType="long">
+        SELECT member_id
+        FROM member
+        WHERE is_guest = TRUE AND member_status = 'ACTIVE' AND withdrawn_at IS NULL
+          AND EXISTS (SELECT 1 FROM guest_demo_refresh WHERE id = 1 AND last_refreshed_on IS NOT NULL)
+    </select>
+
+    <select id="isGuestById" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM member WHERE member_id = #{memberId} AND is_guest = TRUE)
+    </select>
 
     <update id="updateMemberInfo">
         UPDATE member

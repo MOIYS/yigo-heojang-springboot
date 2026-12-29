@@ -13,6 +13,7 @@ public class Member {
     private String name;
     private String nickname;
     private String memberStatus;
+    private boolean guest;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private LocalDateTime withdrawnAt;
@@ -65,6 +66,10 @@ public class Member {
 
     public String getMemberStatus() {
         return memberStatus;
+    }
+
+    public boolean isGuest() {
+        return guest;
     }
 
     public LocalDateTime getCreatedAt() {

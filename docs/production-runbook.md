@@ -82,6 +82,12 @@ prod logs --timestamps --tail 100 backend
 
 **정상** 두 이미지에 새 태그, 6개 서비스 기동, 백엔드 로그에 `Started WalletApplication`. **실패 시** 구성 오류와 시작 로그를 확인합니다. 시작 중 API는 `502`일 수 있습니다.
 
+### 게스트 로그인과 요청 제한 확인
+
+**서버, 같은 SSH 세션**에서 `prod exec -T nginx nginx -t`를 실행해 문법 검사 성공을 확인합니다. 게스트를 처음 활성화하는 환경은 [운영 활성화 절차](../backend/README.md#운영-게스트-데모-데이터-활성화)에 따라 초기 시드와 당일 갱신을 먼저 확인합니다.
+
+**로컬 브라우저와 PowerShell**에서 [게스트 로그인과 데모 데이터 확인](production-setup.md#게스트-로그인과-데모-데이터-확인), [요청 제한 확인](production-setup.md#요청-제한)을 실행합니다. 게스트 조회·추천과 시드 건수를 확인하고, 게스트 로그인 연속 요청이 `429`에 도달하는지 서버 nginx 로그와 대조합니다.
+
 ### 모니터링 설정 반영
 
 **서버**에서 설정이 바뀐 서비스만 재시작합니다. `prod restart prometheus` 또는 `prod restart grafana`, 둘 다 바뀌면 `prod restart prometheus grafana`를 실행합니다.

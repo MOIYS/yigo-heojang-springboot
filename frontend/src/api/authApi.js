@@ -29,6 +29,8 @@ export const login = (loginData) => {
 
 }
 
+export const loginGuest = () => api.post('/api/auth/guest-login')
+
 // 회원가입 이메일 인증 코드 요청
 // POST /api/auth/signup/email-verifications
 // 전달 데이터: email

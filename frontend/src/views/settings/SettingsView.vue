@@ -1,4 +1,5 @@
 <script setup>
+import { isGuestReadOnlyError } from '@/api/guestAccess';
 import { ref, watch, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
@@ -187,6 +188,7 @@ const updateProfile = async (updatedUser) => {
 
   } catch (error) {
 
+    if (isGuestReadOnlyError(error)) return;
     console.error('프로필 수정 실패:', error);
 
     showToast(

@@ -1,4 +1,5 @@
 ﻿<script setup>
+import { isGuestReadOnlyError } from '@/api/guestAccess';
 
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -70,6 +71,7 @@ const deleteMembership = async () => {
     await removeMembership(route.params.id)
     router.replace('/points')
   } catch (error) {
+    if (isGuestReadOnlyError(error)) return;
     errorMessage.value = error?.response?.data?.message || error?.message || '멤버십 삭제에 실패했습니다.'
   }
 }

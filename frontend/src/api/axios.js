@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { useAuthStore } from '@/stores/authStore'
+import { isGuestReadOnlyError, notifyGuestReadOnly } from './guestAccess'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080',
@@ -95,6 +96,10 @@ api.interceptors.response.use(
     async (error) => {
       const originalRequest = error.config
       const status = error.response?.status
+      if (isGuestReadOnlyError(error)) {
+        notifyGuestReadOnly()
+        return Promise.reject(error)
+      }
 
       if (!originalRequest) {
         return Promise.reject(error)
@@ -104,6 +109,7 @@ api.interceptors.response.use(
 
       const isAuthRequest =
           requestUrl.includes('/api/auth/login') ||
+          requestUrl.includes('/api/auth/guest-login') ||
           requestUrl.includes('/api/auth/token') ||
           requestUrl.includes('/api/auth/logout') ||
           requestUrl.includes('/api/auth/signup') ||

@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import QRCode from 'qrcode'
 import { createPaymentQr } from '@/api/paymentQrApi'
+import { isGuestReadOnlyError } from '@/api/guestAccess'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BottomNavigation from '@/components/layout/BottomNavigation.vue'
 
@@ -28,6 +29,7 @@ const createQr = async () => {
     expiresAt.value = data.expiresAt || ''
     qrImage.value = await QRCode.toDataURL(qrToken.value, { width: 240, margin: 2 }) // 07_25 연동 수정: 사용하지 않는 백엔드 이미지 필드를 제거했다.
   } catch (error) {
+    if (isGuestReadOnlyError(error)) return
     errorMessage.value = error.response?.data?.message || error.message || 'QR 생성에 실패했습니다.'
   } finally {
     loading.value = false

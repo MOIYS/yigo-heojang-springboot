@@ -6,14 +6,10 @@ import AppInput from '@/components/common/AppInput.vue';
 import AppButton from '@/components/common/AppButton.vue';
 import AuthVerifyModal from '@/components/auth/AuthVerifyModal.vue';
 
-// 로그인 API 함수
-import { login as loginApi } from '@/api/authApi';
+import { useLogin } from './useLogin';
 
 // 비밀번호 입력 공통 컴포넌트
 import PasswordInput from '@/components/common/PasswordInput.vue';
-
-// 로그인 상태 관리 Store
-import { useAuthStore } from '@/stores/authStore';
 
 // 토스트 알림
 import { useToast } from '@/composables/useToast';
@@ -23,8 +19,7 @@ const router = useRouter();
 const { showToast } = useToast();
 
 
-// 로그인 상태 저장소
-const authStore = useAuthStore();
+const { pending, submitLogin, submitGuestLogin } = useLogin(router);
 
 
 const email = ref('');
@@ -35,108 +30,18 @@ const emailError = ref('');
 const passwordError = ref('');
 
 
-// 로그인 요청 처리 함수
-// 입력값 검증 후 백엔드 로그인 API 호출
-const login = async () => {
-
-  // 이메일 입력 확인
+const login = () => {
+  if (pending.value) return;
   if (!email.value) {
     showToast('warning', '이메일을 입력해주세요.');
     return;
   }
-
-
-  // 비밀번호 입력 확인
   if (!password.value) {
     showToast('warning', '비밀번호를 입력해주세요.');
     return;
   }
-
-
-  try {
-
-    // 백엔드로 전달할 로그인 데이터
-    // 비밀번호 확인 값은 없기 때문에 email, password만 전달
-    const loginData = {
-      email: email.value,
-      password: password.value,
-    };
-
-
-    console.log(
-      '요청 데이터:',
-      loginData
-    );
-
-
-    // POST /api/auth/login 호출
-    const response = await loginApi(loginData);
-
-
-    console.log(
-      '로그인 성공 응답:',
-      response.data
-    );
-
-
-    // 로그인 성공 데이터
-    const accessToken =
-      response.data.data.accessToken;
-
-
-    const member =
-      response.data.data.member;
-
-
-
-    // Pinia 저장
-    // token + 로그인 사용자 정보 저장
-    authStore.setLogin(
-      accessToken,
-      member
-    );
-
-
-    console.log(
-      '저장된 사용자:',
-      authStore.user
-    );
-
-
-    // 홈 이동
-    console.log(
-      '홈 이동'
-    );
-
-    router.push('/home');
-
-
-
-  } catch (error) {
-
-    console.log(
-      '로그인 에러:',
-      error
-    );
-
-
-    // 서버에서 내려준 오류 처리
-    if (error.response) {
-
-      showToast('error', error.response.data.message);
-
-
-    } else {
-
-      showToast('error', '서버와 연결할 수 없습니다.');
-
-    }
-
-  }
-
+  return submitLogin({ email: email.value, password: password.value });
 };
-
-
 
 const goSignup = () => {
 
@@ -262,12 +167,16 @@ const verifyPasswordFind = (data) => {
         <button
           type="submit"
           class="login-btn"
-          @click.prevent="login"
+          :disabled="pending"
         >
           로그인
         </button>
 
       </form>
+
+      <button type="button" class="login-btn guest-login-btn" :disabled="pending" @click="submitGuestLogin">
+        게스트로 둘러보기
+      </button>
 
       <!-- 회원가입 섹션 -->
       <div class="signup-section">
@@ -529,6 +438,19 @@ const verifyPasswordFind = (data) => {
   font-weight: var(--font-semibold);
   cursor: pointer;
   transition: transform var(--transition-fast);
+}
+
+.guest-login-btn {
+  margin: var(--space-sm) 0 var(--space-md);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-primary-dark);
+}
+
+.login-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
 }
 
 .login-btn:hover {

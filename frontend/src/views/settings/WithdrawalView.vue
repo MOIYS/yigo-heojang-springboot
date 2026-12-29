@@ -7,6 +7,7 @@ import ConfirmModal from '@/components/common/ConfirmModal.vue';
 import PasswordVerifyModal from '@/components/auth/PasswordVerifyModal.vue';
 import { useToast } from '@/composables/useToast';
 import { useAuthStore } from '@/stores/authStore';
+import { blockGuestAction, isGuestReadOnlyError } from '@/api/guestAccess';
 import { getWithdrawalTerms, verifyMemberPassword, withdrawMember } from '@/api/memberApi';
 
 const router = useRouter();
@@ -84,6 +85,7 @@ const goBack = () => {
 };
 
 const openConfirmModal = () => {
+  if (blockGuestAction(authStore.user)) return;
   if (!canSubmit.value) {
     return;
   }
@@ -156,6 +158,7 @@ const handleWithdrawal = async (password) => {
     router.replace('/auth/login');
   } catch (error) {
     const code = resolveErrorCode(error);
+    if (isGuestReadOnlyError(error)) return;
 
     // 비밀번호만 틀린 경우는 모달을 닫지 않고 그 자리에서 다시 입력받는다.
     if (code === 'WITHDRAWAL_PASSWORD_MISMATCH') {

@@ -24,6 +24,7 @@ import com.wallet.engine.dto.SettlementCommand;
 import com.wallet.engine.service.SettlementService;
 import com.wallet.payment.dto.PaymentCommand;
 import com.wallet.payment.mapper.PaymentMapper;
+import com.wallet.personalization.mapper.PersonalizationMapper;
 
 @Repository
 class GuestDemoData {
@@ -33,14 +34,17 @@ class GuestDemoData {
     private final TermsMapper termsMapper;
     private final TermAgreementMapper termAgreementMapper;
     private final PaymentMapper paymentMapper;
+    private final PersonalizationMapper personalizationMapper;
 
     GuestDemoData(DataSource dataSource, SettlementService settlementService, TermsMapper termsMapper,
-                  TermAgreementMapper termAgreementMapper, PaymentMapper paymentMapper) {
+                  TermAgreementMapper termAgreementMapper, PaymentMapper paymentMapper,
+                  PersonalizationMapper personalizationMapper) {
         this.jdbc = new JdbcTemplate(dataSource);
         this.settlementService = settlementService;
         this.termsMapper = termsMapper;
         this.termAgreementMapper = termAgreementMapper;
         this.paymentMapper = paymentMapper;
+        this.personalizationMapper = personalizationMapper;
     }
 
     LocalDate lockLastRefreshDate() {
@@ -111,6 +115,13 @@ class GuestDemoData {
             .map(versionId -> new MemberTermAgreement(memberId, versionId, true))
             .toList();
         termAgreementMapper.insertMemberTermAgreements(agreements);
+
+        GuestDemoScenario.INTEREST_BRANDS.forEach((categoryCode, brands) -> {
+            personalizationMapper.insertPersonalizationCategory(memberId, categoryCode);
+            for (int index = 0; index < brands.size(); index++) {
+                personalizationMapper.insertPersonalizationBrand(memberId, categoryCode, index + 1, brands.get(index));
+            }
+        });
     }
 
     private Map<String, Long> insertCards(long memberId, LocalDateTime registeredAt, Catalog catalog) {

@@ -40,6 +40,10 @@ public interface MemberMapper {
 
     Long findActiveGuestIdForUpdate(@Param("email") String email);
 
+    Long findReadyGuestId();
+
+    boolean isGuestById(@Param("memberId") Long memberId);
+
     int insertGuestMember(Member member);
 
     int updateMemberInfo(
