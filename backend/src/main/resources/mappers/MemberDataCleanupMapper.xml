@@ -15,6 +15,14 @@
         WHERE member_id = #{memberId}
     </delete>
 
+    <delete id="deleteSimplePasswordVerificationByMemberId">
+        DELETE FROM simple_password_verification WHERE member_id = #{memberId}
+    </delete>
+
+    <delete id="deleteTermAgreementByMemberId">
+        DELETE FROM member_term_agreement WHERE member_id = #{memberId}
+    </delete>
+
     <!-- notification_setting: member만 참조하는 독립적인 테이블이다. -->
     <delete id="deleteNotificationSettingByMemberId">
         DELETE FROM notification_setting

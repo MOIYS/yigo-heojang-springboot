@@ -123,6 +123,21 @@
                )
     </insert>
 
+    <select id="findActiveGuestIdForUpdate" resultType="long">
+        SELECT member_id
+        FROM member
+        WHERE email = #{email}
+          AND is_guest = TRUE
+          AND member_status = 'ACTIVE'
+          AND withdrawn_at IS NULL
+        FOR UPDATE
+    </select>
+
+    <insert id="insertGuestMember" useGeneratedKeys="true" keyProperty="memberId">
+        INSERT INTO member (email, password_hash, name, nickname, member_status, is_guest)
+        VALUES (#{email}, #{password}, #{name}, #{nickname}, #{memberStatus}, TRUE)
+    </insert>
+
     <update id="updateMemberInfo">
         UPDATE member
         SET

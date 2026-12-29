@@ -155,7 +155,25 @@ foreach ($seedFile in $seedFiles) {
 
 일반 CI는 `92_seed_user_data.sql`까지, Newman CI는 `93_seed_mock_card.sql`까지 적재합니다.
 
-포트폴리오 데모처럼 접근이 제한된 배포 환경에서 빈 DB를 준비할 때는 `Flyway V1 → 90_seed_reference_data.sql → 91 → 93 → 94` 순서로 적재합니다. `93`은 카드 등록 시연용 가상 번호를 제공합니다. 적재 직후 `member`와 `refresh_token`은 비어 있습니다.
+포트폴리오 데모처럼 접근이 제한된 배포 환경에서 빈 DB를 준비할 때는 `Flyway → 90_seed_reference_data.sql → 91 → 93 → 94` 순서로 적재합니다. `93`은 카드 등록 시연용 가상 번호를 제공합니다. 초기 시드 직후 `member`와 `refresh_token`은 비어 있습니다.
+
+### 운영 게스트 데모 데이터 활성화
+
+운영 기준 데이터 적재를 마친 뒤 게스트 계정과 최근 5개월 데모 데이터를 준비합니다. 사전에 운영 Compose와 백엔드 이미지가 배포되어 있어야 하며, 저장소 루트에서 `scripts/deploy/seed-prod.sh`가 성공했는지 확인합니다.
+
+1. 운영 Compose에 쓰는 `.env`에 `DEMO_GUEST_ENABLED=true`를 설정합니다. 기본값은 `false`입니다.
+2. 같은 저장소 루트에서 `sudo sh scripts/deploy/up-prod.sh backend`를 실행합니다. `sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=50 backend`에 `게스트 데모 데이터 갱신 완료`가 표시되면 게스트 계정과 당일 데모 데이터가 준비된 상태입니다.
+3. 이후 백엔드는 매일 KST 자정에 갱신합니다. 당일 갱신 전에 서버가 내려가 있었다면 다음 기동 때 갱신합니다.
+
+완료 로그가 없으면 2단계와 같은 백엔드 로그에서 다음 메시지를 확인합니다.
+
+- WARN `게스트 데모 데이터 갱신 건너뜀. 기준 데이터 부족`이 있으면 `missing`에 표시된 유형을 기준으로 초기 시드 적재 결과를 확인합니다. 부분 적재가 확인되면 [운영 설치 절차](../docs/production-setup.md#8-첫-기동-초기-db-확인과-시드)에 따라 볼륨을 보존하고, 누락 데이터를 복구한 뒤 백엔드를 재기동합니다.
+- ERROR `게스트 데모 데이터 갱신에 실패했습니다.`가 있으면 이어지는 예외에서 실패 원인을 확인합니다. 원인을 해결한 뒤 백엔드를 재기동해 완료 로그를 확인합니다.
+- 두 로그가 모두 없으면 다음 명령의 출력이 `true`인지 확인합니다. 값이 다르면 1~2단계를 다시 진행합니다. 값이 `true`라면 MySQL에서 `SELECT last_refreshed_on FROM guest_demo_refresh WHERE id = 1;`을 실행합니다. KST 기준 오늘 날짜가 나오면 당일 갱신이 이미 완료된 상태입니다. 오늘 날짜가 없으면 백엔드 기동 로그에서 Flyway 적용 또는 DB 연결 오류를 확인합니다.
+
+  ```bash
+  sudo docker compose --env-file .env -f docker-compose.prod.yml exec -T backend printenv DEMO_GUEST_ENABLED
+  ```
 
 <details>
 <summary>기존 Docker DB를 삭제하고 V1부터 다시 적용하기</summary>
