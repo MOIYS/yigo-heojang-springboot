@@ -307,10 +307,10 @@ BENEFIT_LIMIT_DIGEST:{yearMonth}:{candidateSetHash}
 
 # 5. 배치
 
-| 배치         | 주기       |
-| ------------ | ---------- |
-| 실적 부족    | KST 일 1회 |
-| 혜택 월 한도 | KST 일 1회 |
+| 배치         | 주기           |
+| ------------ | -------------- |
+| 실적 부족    | KST 매일 09:00 |
+| 혜택 월 한도 | KST 매일 09:05 |
 
 ```text
 배치 시작
@@ -320,9 +320,28 @@ BENEFIT_LIMIT_DIGEST:{yearMonth}:{candidateSetHash}
 → 개별/다이제스트 결정
 → MySQL notification INSERT
 → COMMIT
-→ Redis 안 읽은 수 증가 또는 캐시 무효화
+→ Redis 안 읽은 수 캐시 무효화
 → Redis 분산 락 해제
 ```
+
+```mermaid
+sequenceDiagram
+    participant S as 알림 배치
+    participant R as Redis
+    participant M as MySQL
+
+    S->>R: 락 획득 (SET NX EX)
+    alt 획득 실패 (다른 인스턴스 실행 중·Redis 장애)
+        S-->>S: 이번 실행 건너뜀
+    else 획득 성공
+        S->>M: 실적·한도 후보 조회
+        S->>M: 알림 저장 (INSERT IGNORE, Unique Key로 중복 차단)
+        S->>R: 커밋 후 안 읽은 알림 수 캐시 무효화
+        S->>R: 본인 락만 해제 (Lua)
+    end
+```
+
+분산 락은 여러 인스턴스의 동시 실행을 막고, MySQL Unique Key는 재실행 시 중복 저장을 막는다.
 
 회원·카드별 N+1 쿼리를 만들지 않고 관련 데이터를 일괄 조회한다.
 
@@ -336,13 +355,13 @@ BENEFIT_LIMIT_DIGEST:{yearMonth}:{candidateSetHash}
 
 ```text
 key = noti:lock:{jobName}:{yyyy-MM-dd}
-value = instanceId
+value = instanceId (락 획득마다 새로 만드는 UUID)
 
 SET key value NX EX lockTtlSeconds
 ```
 
 - 획득 성공 시 배치를 실행한다.
-- 실패하면 다른 인스턴스가 실행 중인 것으로 보고 종료한다.
+- 실패하면 이번 실행을 건너뛴다. 다른 인스턴스가 실행 중인 경우와 Redis 장애를 구분하지 않는다.
 - TTL은 정상 최대 배치 시간보다 길게 설정한다.
 - 해제는 저장된 값이 자신의 `instanceId`와 같을 때만 Lua script로 수행한다.
 - Redis 락이 만료되어 중복 실행되더라도 MySQL unique가 최종 중복을 막는다.
@@ -373,11 +392,14 @@ WHERE member_id = ?
 변경:
 
 ```text
-알림 INSERT COMMIT
-→ 실제 생성 건수만큼 INCRBY
+배치 알림 INSERT COMMIT
+→ 대상 회원의 캐시 키 삭제
 
-읽음·삭제 UPDATE COMMIT
-→ 실제 안 읽음 감소 건수만큼 DECRBY
+읽음 UPDATE COMMIT
+→ 안 읽음에서 읽음으로 바뀐 경우에만 1만큼 DECRBY
+
+삭제 UPDATE COMMIT
+→ 해당 회원의 캐시 키 삭제
 ```
 
 - Redis 갱신 실패 때문에 MySQL 트랜잭션을 롤백하지 않는다.
