@@ -1,0 +1,17 @@
+services:
+  mysql:
+    command: ["--skip-log-bin"]
+    environment:
+      MYSQL_DATABASE: wallet_perf
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP --host=127.0.0.1
+          --user="$${MYSQL_USER}" --database=wallet_perf --execute='SELECT 1'
+
+  backend:
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/wallet_perf
+    ports:
+      - "8080:8080"

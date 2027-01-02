@@ -16,6 +16,13 @@ if [[ $# != 2 || ! $mode =~ ^(load|verify)$ || ! $base_month =~ ^[0-9]{4}-(0[1-9
 fi
 (( 10#${base_month:0:4} >= 1001 )) || fail 'The base year must be at least 1001.'
 
+if [[ $mode == load ]]; then
+    seed_sql=performance/scale-seed.sql
+    notification_batch=$(sed '1,/^-- Notification batch$/d' "$seed_sql")
+    [[ $notification_batch =~ [^[:space:]] ]] \
+        || fail 'Notification batch is empty. Check the marker and LF line endings in performance/scale-seed.sql.'
+fi
+
 database=${DB_NAME-wallet_perf}
 [ "$database" = wallet_perf ] || fail 'DB_NAME must be exactly wallet_perf.'
 db_host=${DB_HOST:-127.0.0.1}
@@ -25,9 +32,22 @@ db_port=${DB_PORT:-3306}
 : "${DB_USER:?Set DB_USER to the wallet_perf database account.}"
 : "${DB_PASSWORD:?Set DB_PASSWORD through the environment.}"
 
-mysql_cmd=("${MYSQL_BIN:-mysql}" --no-defaults --no-login-paths --protocol=TCP
+mysql_cmd=("${MYSQL_BIN:-mysql}" --no-defaults --protocol=TCP
     --host="$db_host" --port="$db_port" --user="$DB_USER" --database="$database"
     --default-character-set=utf8mb4 --batch --raw --skip-column-names --skip-reconnect)
+
+# --no-defaults still reads the login path file. Redirect it to a private,
+# empty directory because some MySQL 8.0 clients lack --no-login-paths.
+login_directory=$(mktemp -d)
+lock_pid=
+cleanup() {
+    if [[ -n $lock_pid ]]; then
+        kill "$lock_pid" 2>/dev/null || true
+    fi
+    rmdir -- "$login_directory"
+}
+trap cleanup EXIT
+export MYSQL_TEST_LOGIN_FILE="$login_directory/.mylogin.cnf"
 export MYSQL_PWD=$DB_PASSWORD
 [ "$("${mysql_cmd[@]}" -e 'SELECT DATABASE()')" = wallet_perf ] \
     || fail 'The connected database must be exactly wallet_perf.'
@@ -47,7 +67,6 @@ unset PERF_PASSWORD_HASH
 # Keep one connection open for the duration of the load, including Flyway.
 coproc seed_lock { exec "${mysql_cmd[@]}" --unbuffered; }
 lock_pid=$seed_lock_PID
-trap 'kill "$lock_pid" 2>/dev/null || true' EXIT
 printf "SELECT GET_LOCK('wallet_perf:scale-seed', 0);\n" >&"${seed_lock[1]}"
 read -r -t 15 -u "${seed_lock[0]}" lock_result && [[ $lock_result == 1 ]] \
     || fail 'Could not acquire the wallet_perf seed lock.'
@@ -78,11 +97,9 @@ for seed_file in 90_seed_reference_data.sql data.sql 91_seed_card_benefit.sql 92
 done
 
 printf '%s\n' 'Loading scale seed and analyzing tables'
-seed_sql=performance/scale-seed.sql
 {
     printf "SET @base_date = DATE('%s-01'), @seed_hash = '%s';\n" "$base_month" "$password_hash"
     sed '/^-- Notification batch$/,$d' "$seed_sql"
-    notification_batch=$(sed '1,/^-- Notification batch$/d' "$seed_sql")
     for ((offset = 0; offset < 505900; offset += 10000)); do
         printf 'SET @notification_offset = %d;\n%s\n' "$offset" "$notification_batch"
     done

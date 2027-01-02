@@ -2,6 +2,8 @@
 
 전용 DB `wallet_perf`에 회원 1만 명 규모의 측정 데이터를 적재하고 검증합니다. 기준월과 비밀번호 해시가 같으면 언제 적재해도 같은 데이터가 만들어집니다.
 
+아래는 로컬 MySQL에서 실행하는 예시입니다. 격리 EC2에서는 [임시 성능 서버 절차](../docs/performance-setup.md)를 따릅니다.
+
 > 운영 DB에는 적재하지 않습니다. 이 규모의 성능 측정 결과는 아직 없습니다.
 
 ## 파일 구성
@@ -29,13 +31,13 @@
 
 ## 사전 준비
 
-- **MySQL:** `mysql:8.4.13.1` 이미지로 성능 측정 전용 컨테이너를 새로 띄우고, 그 안에 빈 `wallet_perf` DB를 생성합니다. 
-기존 개발용 `yigo-mysql` 컨테이너와 충돌하지 않도록 다른 컨테이너 이름과 포트를 사용합니다.
+- **MySQL:** `mysql:8.4.13.1` 이미지로 성능 측정 전용 컨테이너를 띄우고, 초기화된 wallet_perf DB를 생성합니다.
+로컬 환경에서는 기존 yigo-mysql과의 충돌을 방지하기 위해 별도의 컨테이너 이름과 포트를 할당합니다.
   - 로컬 검증에 사용한 옵션: Docker `--memory 512m --memory-swap 1024m`, MySQL `--skip-log-bin --performance-schema=OFF`
   - 바이너리·일반·슬로우 쿼리 로그가 하나라도 켜져 있으면 적재를 시작하지 않습니다.
 - **DB 계정:** `wallet_perf`의 테이블 생성·변경, 데이터 읽기·쓰기, `CREATE TEMPORARY TABLES` 권한
-- **실행 도구:** Bash, MySQL 8.4 클라이언트, Flyway CLI, k6. PATH에 없으면 `MYSQL_BIN`과 `FLYWAY_BIN`에 실행 파일 경로를 지정합니다.
-- **테스트 비밀번호:** 비용 10으로 생성한 60자 BCrypt 해시. 비밀번호와 해시는 파일이나 셸 기록에 남기지 않습니다.
+- **실행 도구:** Bash, Linux용 MySQL 8.0 또는 8.4 클라이언트, Flyway CLI, k6. 적재와 검증은 Linux용 MySQL 클라이언트만 지원합니다. Windows에서는 WSL의 Bash에서 Linux용 `mysql`을 사용합니다. PATH에 없으면 `MYSQL_BIN`과 `FLYWAY_BIN`에 실행 파일 경로를 지정합니다.
+- **테스트 비밀번호:** 측정 계정이 함께 사용할 비밀번호를 정합니다. 적재에는 이 비밀번호의 BCrypt 해시(비용 10, 60자)를 사용합니다. 해시를 만드는 `htpasswd`는 Ubuntu에서 `sudo apt-get install -y apache2-utils`로 설치합니다. 비밀번호와 해시는 파일이나 셸 기록에 남기지 않습니다.
 
 ## 실행
 
@@ -46,8 +48,10 @@
 ```bash
 export DB_HOST=127.0.0.1 DB_PORT=3307 DB_NAME=wallet_perf DB_USER=wallet_scale
 read -rsp 'DB 비밀번호: ' DB_PASSWORD && export DB_PASSWORD
-read -rsp 'BCrypt 해시: ' PERF_PASSWORD_HASH && export PERF_PASSWORD_HASH
+PERF_PASSWORD_HASH=$(htpasswd -nBC 10 '' | tr -d ':\n') && export PERF_PASSWORD_HASH
 ```
+
+마지막 명령은 테스트 비밀번호를 두 번 입력받아 해시를 환경변수에 저장합니다. 비밀번호와 해시는 화면에 표시되지 않습니다. `password verification error`가 나오면 두 입력이 다른 것이므로 다시 실행합니다. 이때 입력한 비밀번호를 4단계 Smoke 테스트에서 사용합니다.
 
 ### 2. 적재
 
@@ -61,7 +65,7 @@ DB 이름이 다르거나 데이터가 이미 있으면 변경 없이 중단합�
 
 ### 3. 검증
 
-적재할 때와 같은 기준월을 사용합니다.
+적재가 성공한 뒤 같은 기준월로 검증합니다.
 
 ```bash
 bash performance/load-scale-seed.sh verify 2026-12
@@ -84,7 +88,7 @@ bash performance/load-scale-seed.sh verify 2026-12
 
 마지막 세 항목은 알림 배치의 판정 규칙에 해당하는 카드 수입니다.
 
-재현성은 빈 DB 두 개에 같은 기준월과 해시로 적재한 뒤, 두 출력의 테이블별 행 수와 체크섬이 같은지 비교해 확인합니다.
+재현성은 빈 DB 두 개에 같은 기준월과 해시로 적재한 뒤, 두 출력의 테이블별 행 수와 체크섬이 같은지 비교해 확인합니다. 해시는 같은 비밀번호로 만들어도 매번 달라지므로, 두 번째 적재에서도 1단계에서 저장한 `PERF_PASSWORD_HASH`를 그대로 사용합니다.
 
 ### 4. Smoke 테스트
 
