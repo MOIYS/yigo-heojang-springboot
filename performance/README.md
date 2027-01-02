@@ -1,206 +1,116 @@
-# k6 성능 테스트
+# 성능 측정용 대량 데이터
 
-k6를 사용하여 인증 읽기 API의 응답 시간과 처리량을 측정하고, 동일한 조건에서 변경 전후의 성능을 비교합니다.
+전용 DB `wallet_perf`에 회원 1만 명 규모의 측정 데이터를 적재하고 검증합니다. 기준월과 비밀번호 해시가 같으면 언제 적재해도 같은 데이터가 만들어집니다.
 
-> 현재 확정 결과는 2026-10-20에 측정한 Legacy WAR 기준선입니다. Spring Boot 전환 후 결과는 아직 측정하지 않았습니다.
+아래는 로컬 MySQL에서 실행하는 예시입니다. 격리 EC2에서는 [임시 성능 서버 절차](../docs/performance-setup.md)를 따릅니다.
 
-성능 테스트는 운영 DB가 아닌 격리된 로컬 MySQL에서만 실행합니다.
+> 운영 DB에는 적재하지 않습니다. 이 규모의 성능 측정 결과는 아직 없습니다.
 
-## 측정 조건
+## 파일 구성
 
-### 고정 데이터
-
-다음은 성능 계정 20개 전체의 데이터 건수입니다.
-
-| 데이터 | 건수 |
-| --- | ---: |
-| 활성 성능 계정 | 20 |
-| 활성 보유 카드 / 대표 카드 | 100 / 20 |
-| 활성 알림 | 700 |
-| 읽음 / 안 읽음 활성 알림 | 300 / 400 |
-| 삭제 알림 | 100 |
-
-### 부하 시나리오
-
-| 단계 | VU | 시간 | 결과 집계 |
-| --- | ---: | ---: | --- |
-| Warm-up | 0 → 10 | 60초 | 제외 |
-| Baseline | 10 고정 | 5분 | 포함 |
-| Cool-down | 10 → 0 | 30초 | 제외 |
-
-| Endpoint | 요청 비율 |
-| --- | ---: |
-| `members_me` | 15% |
-| `user_cards_list` | 30% |
-| `user_cards_detail` | 25% |
-| `notifications_list` | 30% |
-
-- 각 반복은 요청 하나를 선택한 뒤 0.5~1.5초 대기합니다.
-- 알림 목록은 page 0/1/2를 80%/15%/5%로 선택하며 size는 10입니다.
-- Setup에서 20개 계정에 로그인하고 활성 카드 ID를 조회합니다. Setup, Warm-up, Cool-down은 결과 집계에서 제외합니다.
-- Baseline checks 100%, `http_req_failed` 1% 미만인 회차만 유효합니다.
-- Access Token은 재발급하지 않습니다. 전체 부하 시간이 10분 이상이거나 Setup 후 Token의 남은 수명이 부족하면 측정을 중단합니다.
-
-기준선과 비교할 때는 동일한 하드웨어, 데이터와 Seed, 부하 시나리오, k6 버전 및 3회 중앙값 산정 절차를 유지합니다. 변경된 JDK·JVM·프레임워크 환경은 결과와 함께 기록하며, 성능 차이를 특정 기술의 영향으로 단정하지 않습니다.
-
-## 측정 방법
-
-모든 명령은 저장소 루트에서 실행합니다.
-
-### 1. 실행 준비
-
-- PowerShell, Docker CLI, k6 2.2.0
-- 실행 가능한 Spring Boot Backend
-- Docker MySQL 8.0 및 Redis 7.2
-
-Backend 빌드 및 인프라 구성은 [Backend 실행 가이드](../backend/README.md)를 참고합니다.
-
-먼저 [Backend의 DB 초기화 절차](../backend/README.md#flyway)에 따라 `wallet`, `wallet_test`, `wallet_perf`를 생성합니다. Flyway는 일반 Backend 기동 시 `wallet`, Maven 통합 테스트 기동 시 기본 `wallet_test`, 아래의 성능 측정용 Backend 기동 시 `wallet_perf`에 V1을 적용합니다.
-
-### 2. 환경변수 설정
-
-| 환경변수 | 기본값 | 설명 |
-| --- | --- | --- |
-| `DB_USER` | 필수 입력 | MySQL 계정 |
-| `DB_PASSWORD` | 필수 입력 | MySQL 비밀번호 |
-| `PERF_PASSWORD_HASH` | 필수 입력 | 성능 계정의 BCrypt Hash |
-| `PERF_PASSWORD` | 필수 입력 | 성능 계정 로그인 비밀번호 |
-| `DB_CONTAINER` | `yigo-mysql` | MySQL 컨테이너 |
-| `DB_NAME` | `wallet_perf` | 초기화 및 정리 스크립트가 허용하는 유일한 DB 이름 (대소문자 구분) |
-| `BASE_URL` | `http://localhost:8080` | Backend 주소 |
-| `PERF_EMAILS` | 미지정 | 성능 계정 이메일 목록 (쉼표 구분) |
-| `PERF_ACCOUNT_COUNT` | `20` | `PERF_EMAILS` 미지정 시 계정 수 |
-| `BASELINE_VUS` | `10` | Warm-up 목표 및 Baseline VU |
-| `BASELINE_DURATION` | `5m` | Baseline 시간 |
-
-```powershell
-$env:DB_USER = '<MySQL 사용자>'
-$env:DB_PASSWORD = '<MySQL 비밀번호>'
-$env:PERF_PASSWORD = '<성능 계정 비밀번호>'
-$env:PERF_PASSWORD_HASH = '<대응하는 60자 BCrypt Hash>'
-```
-
-비밀번호는 환경변수로 전달하고 저장소에 기록하지 않습니다. 스크립트는 `.env`를 자동으로 읽지 않습니다.
-
-기준선 비교 시 `PERF_EMAILS`는 지정하지 않고 계정 수 20개, `BASELINE_VUS=10`, `BASELINE_DURATION=5m`을 유지합니다.
-
-### 3. 데이터 준비 및 Smoke 테스트
-
-성능 측정 전용 PowerShell 창에서 Backend 실행 가이드에 따라 JWT와 로컬 Redis 연결을 준비합니다. 호스트에서 접속할 수 있는 `wallet_perf` JDBC URL을 `DB_URL`에 지정하고 Backend를 기동합니다. `db.properties`의 DB 계정에는 `wallet_perf` 접근 권한이 필요합니다. 아래 예제는 기본 Compose 포트를 사용합니다. Flyway 로그에서 `wallet_perf` 접속과 V1 적용을 확인합니다.
-
-```powershell
-$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/wallet_perf?serverTimezone=Asia/Seoul&characterEncoding=UTF-8'
-java -jar .\backend\target\yigo-heojang-backend.jar
-```
-
-> 성능 측정용 터미널에 위 `DB_URL`이 남아 있으면 `mvnw test`도 `wallet_perf`에 연결합니다. 테스트는 `DB_URL`이 설정되지 않은 별도 PowerShell 창에서 실행하거나, 현재 창에서 `Remove-Item Env:DB_URL`을 실행한 뒤 시작하세요.
-
-다른 PowerShell 창에서 2절의 환경변수를 설정합니다. `wallet_perf`를 처음 준비할 때는 기초 시드를 다음 순서로 한 번 적재합니다. 기초 시드를 이미 적재했다면 이 단계를 건너뜁니다.
-
-```powershell
-& {
-    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $container = if ($env:DB_CONTAINER) { $env:DB_CONTAINER } else { 'yigo-mysql' }
-    $previousMySqlPassword = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
-    try {
-        $env:MYSQL_PWD = $env:DB_PASSWORD
-        foreach ($seed in @('backend/db/90_seed_reference_data.sql', 'backend/db/data.sql', 'backend/db/91_seed_card_benefit.sql')) {
-            Get-Content -Raw -Encoding utf8 -LiteralPath $seed |
-                docker exec -i -e MYSQL_PWD $container mysql "-u$env:DB_USER" --default-character-set=utf8mb4 wallet_perf
-            if ($LASTEXITCODE -ne 0) { throw "Seed 적재 실패 ($seed)" }
-        }
-    } finally {
-        [Environment]::SetEnvironmentVariable('MYSQL_PWD', $previousMySqlPassword, 'Process')
-    }
-}
-```
-
-측정이 끝날 때까지 Backend는 `wallet_perf`에 연결된 상태여야 합니다. `BASE_URL`이 이 Backend의 주소와 일치하는지 확인합니다. 측정 실행기는 성능 데이터를 다시 초기화한 뒤 Smoke 테스트를 실행합니다.
-
-첫 번째 성능 계정으로 로그인한 뒤 1 VU가 회원정보, 카드 목록·상세, 알림 목록을 한 번씩 조회합니다.
-
-모든 check가 성공하고 `http_req_failed`가 0인 경우에만 본 측정으로 진행하며, 초기화 또는 Smoke 테스트 실패 시 즉시 중단합니다.
-
-### 4. 동일 조건 3회 측정
-
-다음 명령은 데이터 초기화, Smoke 테스트, 각 회차 직전 초기화와 3회 측정을 순서대로 실행합니다.
-
-```powershell
-.\performance\run-k6-measurement.ps1
-```
-
-결과 접두어의 기본값은 `boot4-authenticated-read`입니다. `-ResultPrefix`로 다른 안전한 파일명 접두어를 지정할 수 있습니다. 시작 전에 세 회차의 JSON·텍스트 결과를 모두 검사하며, 하나라도 있으면 어떤 단계도 실행하지 않습니다.
-
-데이터 초기화 또는 k6 실행에 실패하면 측정을 중단합니다. 실패한 회차의 원본 결과는 보존하며, 원인을 해결한 뒤 새 접두어로 3회 측정을 다시 진행합니다.
-
-원본 JSON·텍스트는 `performance/results/raw/`에 저장하며 Git에서 제외합니다. 유효한 세 회차의 Endpoint별 응답 시간과 전체 처리량의 중앙값 및 최소~최대 범위를 기록합니다.
-
-### 5. 테스트 데이터 정리
-
-데이터 초기화 및 정리는 성능 계정과 관련 데이터만 대상으로 합니다.
-
-초기화에 실패하면 기존 성능 데이터가 삭제된 상태일 수 있으므로, 원인을 해결한 뒤 초기화를 다시 실행합니다.
-
-측정 후 성능 데이터는 자동으로 삭제되지 않습니다.
-
-정리할 MySQL 컨테이너와 DB 이름을 확인한 뒤 독립된 정리 스크립트를 실행합니다.
-
-```powershell
-.\performance\cleanup-perf-data.ps1
-```
-
-성공 시 `targeted_accounts=20`(고정 정리 대상 수), `remaining_accounts=0`을 반환합니다.
-
-
-
-## 측정 결과
-
-### Legacy WAR 기준선
-
-2026-10-20에 동일 시나리오를 세 번 실행한 결과입니다. 괄호 안은 세 회차의 최소~최대 범위이며, VU 10은 전체 부하에 적용된 값입니다.
-
-#### 측정 환경
-
-| 항목 | 환경 |
+| 파일 | 역할 |
 | --- | --- |
-| 호스트 | Windows 11 |
-| CPU / 메모리 | Intel Core i5-10400F (6코어 12스레드) / 15.9 GiB |
-| 실행 구성 | k6·Tomcat은 호스트, MySQL·Redis는 Docker (동일 PC) |
-| Backend | Apache Tomcat 9.0.119 / Oracle OpenJDK 17 |
-| JVM | G1 GC, 자동 선택 Heap 256 MiB 초기 / 4,078 MiB |
-| Docker Engine | 12 CPU / 7.7 GiB |
-| MySQL / Redis | MySQL 8.0.46 / `redis:7.2-alpine` |
-| Redis | `redis:7.2-alpine` |
-| Hikari Pool | 라이브러리 기본값 사용 |
-| k6 | 2.2.0 |
+| `load-scale-seed.sh` | 실행 진입점. 대상 DB를 검사하고 적재(`load`)와 검증(`verify`)을 실행 |
+| `scale-seed.sql` | 회원·보유카드·실적·혜택 사용량·알림 생성. 스크립트를 통해서만 실행 |
+| `verify-scale-seed.sql` | 건수, 체크섬, 원본과의 차이, 배치 대상 카드 수 조회 |
+| `k6/smoke.js` | 계정 하나로 로그인과 회원·카드·알림 조회 확인 |
 
+## 데이터 규모
 
-MySQL과 Redis는 컨테이너별 자원 제한 없이 Docker Engine 자원을 공유했습니다.
+실제 트래픽이 아닌 부하 검증용 가정치입니다.
 
-고정 데이터 검증 및 Smoke 테스트 성공 후 측정했으며, 측정 당시 CPU·메모리 사용량은 기록하지 않았습니다.
+| 데이터 | 건수 | 산출식 |
+| --- | ---: | --- |
+| 활성 회원 | 10,000 | 원본 회원 1·2·3의 카드 데이터를 번갈아 복제하고, 회원은 모두 활성으로 생성 |
+| 보유카드 | 53,335 | 3,334 × 7장 + 3,333 × 5장 + 3,333 × 4장 |
+| 알림 | 505,900 | 100명 × 1,000건 + 9,900명 × 41건 |
 
-#### Endpoint별 응답 시간 (3회 중앙값)
+- **실적과 혜택 사용량:** `92_seed_user_data.sql`의 2026-05·06 데이터를 기준월의 전월·당월로 옮겨 복제합니다. 거래와 결제는 복제하지 않습니다.
+- **알림 순서:** 두 회원군의 알림을 섞어 발생 시각순으로 저장합니다. 모든 알림은 기준월 1일 이전에 생성된 것으로 기록합니다.
+- **고정 시각:** 등록·수정 시각을 고정해 적재할 때마다 체크섬이 달라지지 않게 합니다.
 
-| Endpoint | p50 | p95 | p99 | 실패율 |
-| --- | ---: | ---: | ---: | ---: |
-| `members_me` | 8.05ms (7.99~8.63) | 10.56ms (10.17~10.67) | 16.36ms (12.35~17.71) | 0% |
-| `user_cards_list` | 8.24ms (8.20~8.71) | 10.91ms (10.81~10.94) | 19.55ms (14.76~19.60) | 0% |
-| `user_cards_detail` | 8.15ms (8.11~8.65) | 10.43ms (10.40~10.81) | 19.94ms (19.57~20.94) | 0% |
-| `notifications_list` | 8.22ms (8.16~8.76) | 10.91ms (10.55~11.25) | 14.23ms (14.21~21.70) | 0% |
+## 사전 준비
 
-#### 회차별 전체 처리량
+- **MySQL:** `mysql:8.4.13.1` 이미지로 성능 측정 전용 컨테이너를 띄우고, 초기화된 wallet_perf DB를 생성합니다.
+로컬 환경에서는 기존 yigo-mysql과의 충돌을 방지하기 위해 별도의 컨테이너 이름과 포트를 할당합니다.
+  - 로컬 검증에 사용한 옵션: Docker `--memory 512m --memory-swap 1024m`, MySQL `--skip-log-bin --performance-schema=OFF`
+  - 바이너리·일반·슬로우 쿼리 로그가 하나라도 켜져 있으면 적재를 시작하지 않습니다.
+- **DB 계정:** `wallet_perf`의 테이블 생성·변경, 데이터 읽기·쓰기, `CREATE TEMPORARY TABLES` 권한
+- **실행 도구:** Bash, Linux용 MySQL 8.0 또는 8.4 클라이언트, Flyway CLI, k6. 적재와 검증은 Linux용 MySQL 클라이언트만 지원합니다. Windows에서는 WSL의 Bash에서 Linux용 `mysql`을 사용합니다. PATH에 없으면 `MYSQL_BIN`과 `FLYWAY_BIN`에 실행 파일 경로를 지정합니다.
+- **테스트 비밀번호:** 측정 계정이 함께 사용할 비밀번호를 정합니다. 적재에는 이 비밀번호의 BCrypt 해시(비용 10, 60자)를 사용합니다. 해시를 만드는 `htpasswd`는 Ubuntu에서 `sudo apt-get install -y apache2-utils`로 설치합니다. 비밀번호와 해시는 파일이나 셸 기록에 남기지 않습니다.
 
-| 회차 | Baseline 요청 수 | 처리량 | 실패 요청 | Checks |
-| --- | ---: | ---: | ---: | ---: |
-| 1 | 2,984 | 9.95 req/s | 0 | 100% |
-| 2 | 2,996 | 9.99 req/s | 0 | 100% |
-| 3 | 2,943 | 9.81 req/s | 0 | 100% |
-| 중앙값 | 2,984 | 9.95 req/s | 0 | 100% |
+## 실행
 
-세 회차 모두 유효 측정 조건을 충족했습니다. 처리량은 10 VU와 Think time이 적용된 300초 동안의 측정값이며 서버의 최대 처리량이 아닙니다.
+모든 명령은 저장소 루트의 같은 Bash 터미널에서 실행합니다. 포트 `3307`과 기준월 `2026-12`는 예시입니다. 기준월에는 측정하는 달을 지정하고, 달이 바뀌면 빈 DB에 다시 적재합니다.
 
-Endpoint별 요청 수는 회차마다 달라 개별 Endpoint 처리량은 기준값으로 사용하지 않습니다. 응답 시간은 중앙값과 범위를 함께 비교합니다.
+### 1. 접속 정보 설정
 
-### Spring Boot
+```bash
+export DB_HOST=127.0.0.1 DB_PORT=3307 DB_NAME=wallet_perf DB_USER=wallet_scale
+read -rsp 'DB 비밀번호: ' DB_PASSWORD && export DB_PASSWORD
+PERF_PASSWORD_HASH=$(htpasswd -nBC 10 '' | tr -d ':\n') && export PERF_PASSWORD_HASH
+```
 
-미측정 — 동일 조건 재측정 후 결과 추가 예정입니다.
+마지막 명령은 테스트 비밀번호를 두 번 입력받아 해시를 환경변수에 저장합니다. 비밀번호와 해시는 화면에 표시되지 않습니다. `password verification error`가 나오면 두 입력이 다른 것이므로 다시 실행합니다. 이때 입력한 비밀번호를 4단계 Smoke 테스트에서 사용합니다.
+
+### 2. 적재
+
+```bash
+bash performance/load-scale-seed.sh load 2026-12
+```
+
+  Flyway V1·V2, 기초 시드(90 → `data.sql` → 91 → 92), 대량 시드, `ANALYZE TABLE` 순서로 실행합니다. 마지막에 6개 테이블의 상태가 `OK`로 표시되면 완료입니다.
+
+DB 이름이 다르거나 데이터가 이미 있으면 변경 없이 중단합니다. 적재 도중 실패하면 일부 데이터가 남으므로, 원인을 해결한 뒤 새로운 빈 DB에서 다시 실행합니다.
+
+### 3. 검증
+
+적재가 성공한 뒤 같은 기준월로 검증합니다.
+
+```bash
+bash performance/load-scale-seed.sh verify 2026-12
+```
+
+명령은 값을 출력할 뿐 합격 여부를 판정하지 않습니다. 다음 값과 직접 비교합니다.
+
+| 출력 항목 | 기대값 |
+| --- | --- |
+| `scale_active_members` / `scale_cards` / `notifications` | 10000 / 53335 / 505900 |
+| `scale_expenses` / `scale_payments` | 0 / 0 |
+| `members_with_1000_notifications` / `members_with_41_notifications` | 100 / 9900 |
+| `notification_order` (시각 역전, 같은 회원 연속) | 0, 0 |
+| `notification_date_or_key_mismatches` | 0 |
+| `notification_bytes`의 마지막 열 | 1 (데이터와 인덱스의 합이 버퍼 풀보다 큼) |
+| `*_mismatches` 4개 항목 (누락, 초과) | 0, 0 |
+| `benefit_limit_at_least_80_pct` | 3333 |
+| `performance_below_80_pct` | 46668 |
+| `performance_80_to_below_100_pct` | 6667 |
+
+마지막 세 항목은 알림 배치의 판정 규칙에 해당하는 카드 수입니다.
+
+재현성은 빈 DB 두 개에 같은 기준월과 해시로 적재한 뒤, 두 출력의 테이블별 행 수와 체크섬이 같은지 비교해 확인합니다. 해시는 같은 비밀번호로 만들어도 매번 달라지므로, 두 번째 적재에서도 1단계에서 저장한 `PERF_PASSWORD_HASH`를 그대로 사용합니다.
+
+### 4. Smoke 테스트
+
+검증을 마친 뒤 진행합니다. [Backend 실행 가이드](../backend/README.md)에 따라 JAR, Redis, JWT를 준비하고, 백엔드를 `wallet_perf`에 연결해 기동합니다.
+
+```bash
+DB_URL="jdbc:mysql://$DB_HOST:$DB_PORT/wallet_perf?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" \
+DB_USERNAME="$DB_USER" java -jar backend/target/yigo-heojang-backend.jar
+```
+
+다른 Bash 터미널에서 알림이 1,000건인 계정과 41건인 계정을 차례로 확인합니다.
+
+```bash
+read -rsp '테스트 비밀번호: ' PERF_PASSWORD && export PERF_PASSWORD
+PERF_EMAILS=scale135-user-00001@example.test k6 run performance/k6/smoke.js
+PERF_EMAILS=scale135-user-00101@example.test k6 run performance/k6/smoke.js
+```
+
+두 실행 모두 `checks`가 100%, `http_req_failed`가 0%여야 합니다. 백엔드 주소가 `http://localhost:8080`이 아니면 `BASE_URL`을 지정합니다.
+
+백엔드가 매일 09:00과 09:05(KST)에 실행하는 알림 배치는 알림을 추가할 수 있습니다. 적재와 검증은 이 시간을 피해 진행합니다.
+
+## 이전 기준선
+
+Spring Boot 전환 전 계정 20개로 측정한 절차와 결과는 [이전 버전의 문서](https://github.com/MOIYS/yigo-heojang-springboot/blob/70e08b47446f975b51085893946e31f5f7b9d364/performance/README.md)에 있습니다. 당시 사용한 `run-k6-measurement.ps1`과 `reset-perf-data.ps1`은 계정 20개를 추가하므로 대량 데이터가 있는 DB에서 실행하지 않습니다.

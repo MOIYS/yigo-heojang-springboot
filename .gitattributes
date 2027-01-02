@@ -7,6 +7,8 @@ backend/mvnw text eol=lf
 # 셸 스크립트는 항상 LF
 *.sh text eol=lf
 
+performance/*scale-seed.sql text eol=lf
+
 # Windows 스크립트는 항상 CRLF
 *.cmd text eol=crlf
 *.bat text eol=crlf
